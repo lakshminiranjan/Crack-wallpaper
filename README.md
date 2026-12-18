@@ -2,8 +2,9 @@
 
 Turn the cracks on a broken phone screen into a one-of-one wallpaper.
 
-Open the site on the cracked phone, trace over the real cracks with your
-finger, pick a style (Kintsugi Gold, Lightning, Neon Circuit, Stained
+Open the site on the cracked phone, trace over the real cracks (Pen mode
+floats the tip above your fingertip with a magnifier loupe; Finger mode
+draws directly; Apple Pencil/stylus pressure is supported), pick a style (Kintsugi Gold, Lightning, Neon Circuit, Stained
 Glass, Camouflage), and download a PNG at your exact screen resolution.
 Set it as wallpaper with parallax/zoom off so the art lines up with the
 real cracks. An alignment-test download helps check cropping first.
@@ -41,3 +42,10 @@ npm run dev
 - Not yet: photo upload + automatic crack detection, accounts, payments,
   premium style packs, sharing gallery.
 - This is art/camouflage for a cracked screen. It does not repair the screen.
+
+- Tracing pad fits the visual viewport so Safari's bottom toolbar never
+  covers controls; strokes are stored in full-screen coordinates
+  (pad-to-screen mapping in `lib/wallpaper.ts`) so export alignment is
+  correct even though the strip behind Safari's bar can't be traced
+  in-browser. Add to Home Screen (manifest + Apple web-app meta) for
+  true full screen on iPhone.

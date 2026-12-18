@@ -445,3 +445,59 @@ export function drawAiWallpaper(
   }
   ctx.restore();
 }
+
+/** Mapping between the visible tracing pad and the full physical screen.
+ * On iPhone Safari the pad only covers the visual viewport (Safari's
+ * bottom toolbar covers a strip of the screen), while the exported
+ * wallpaper covers the whole screen. Traced points must therefore be
+ * stored in full-screen normalised coordinates:
+ *   screenX = (leftInset + padX) / screenW
+ *   screenY = (topInset + padY) / screenH
+ * where topInset is the physical offset of the pad's top edge from the
+ * top of the screen (status bar / notch area). The inverse maps a
+ * stored point back to pad pixels for rendering, so lines never shift
+ * when browser chrome shows/hides or controls toggle. The strip behind
+ * Safari's toolbar cannot be traced in-browser; adding the site to the
+ * Home Screen (standalone/fullscreen) makes pad == screen. */
+export interface PadMapping {
+  padW: number; // visible pad width, CSS px
+  padH: number; // visible pad height, CSS px
+  screenW: number; // full screen width, CSS px
+  screenH: number; // full screen height, CSS px
+  leftInset: number; // pad left edge offset from screen left, CSS px
+  topInset: number; // pad top edge offset from screen top, CSS px
+}
+
+export function mapPadToScreen(
+  padX: number,
+  padY: number,
+  m: PadMapping,
+): Point {
+  return {
+    x: clamp01((m.leftInset + padX) / Math.max(1, m.screenW)),
+    y: clamp01((m.topInset + padY) / Math.max(1, m.screenH)),
+  };
+}
+
+export function mapScreenToPad(p: Point, m: PadMapping): { x: number; y: number } {
+  return {
+    x: p.x * m.screenW - m.leftInset,
+    y: p.y * m.screenH - m.topInset,
+  };
+}
+
+/** Pen mode: the drawing tip sits above the fingertip so the user can
+ * see the exact point (finger would hide the crack). A real stylus
+ * (pointerType "pen", e.g. Apple Pencil) and mouse need no offset. */
+export function penTipOffsetY(mode: "pen" | "finger", pointerType: string): number {
+  return mode === "pen" && pointerType === "touch" ? 56 : 0;
+}
+
+/** Exponential smoothing for steadier pen lines. alpha 1 = raw point. */
+export function smoothPoint(prev: Point, raw: Point, alpha: number): Point {
+  const a = Math.min(1, Math.max(0, alpha));
+  return {
+    x: clamp01(prev.x + (raw.x - prev.x) * a),
+    y: clamp01(prev.y + (raw.y - prev.y) * a),
+  };
+}

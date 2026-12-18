@@ -55,3 +55,44 @@ describe("STYLES", () => {
     expect(STYLES.map((s) => s.id)).toContain("camouflage");
   });
 });
+
+import { mapPadToScreen, mapScreenToPad, penTipOffsetY, smoothPoint } from "../wallpaper";
+
+describe("pad-to-screen mapping (iPhone Safari bottom toolbar)", () => {
+  // iPhone SE: screen 375x667 CSS px, Safari visual viewport ~375x570,
+  // pad top sits below the 20px status bar.
+  const m = { padW: 375, padH: 570, screenW: 375, screenH: 667, leftInset: 0, topInset: 20 };
+  it("maps pad points to full-screen fractions, not visible-area fractions", () => {
+    expect(mapPadToScreen(0, 0, m).y).toBeCloseTo(20 / 667);
+    // Bottom of the visible pad is NOT the bottom of the screen:
+    // the strip behind Safari's toolbar stays untraced in-browser.
+    expect(mapPadToScreen(375, 570, m)).toEqual({ x: 1, y: 590 / 667 });
+    expect(mapPadToScreen(187.5, 313.5, m)).toEqual({ x: 0.5, y: 0.5 });
+  });
+  it("round-trips screen -> pad -> screen so lines do not shift on resize", () => {
+    for (const p of [{ x: 0.1, y: 0.05 }, { x: 0.62, y: 0.34 }, { x: 0.9, y: 0.85 }]) {
+      const pad = mapScreenToPad(p, m);
+      const back = mapPadToScreen(pad.x, pad.y, m);
+      expect(back.x).toBeCloseTo(p.x);
+      expect(back.y).toBeCloseTo(p.y);
+    }
+  });
+  it("is identity when pad fills the screen (Home Screen fullscreen)", () => {
+    const full = { padW: 375, padH: 667, screenW: 375, screenH: 667, leftInset: 0, topInset: 0 };
+    expect(mapPadToScreen(187.5, 333.5, full)).toEqual({ x: 0.5, y: 0.5 });
+    expect(mapPadToScreen(375, 667, full)).toEqual({ x: 1, y: 1 });
+  });
+});
+
+describe("pen mode helpers", () => {
+  it("offsets the tip above a fingertip only in pen mode with touch", () => {
+    expect(penTipOffsetY("pen", "touch")).toBe(56);
+    expect(penTipOffsetY("pen", "pen")).toBe(0);
+    expect(penTipOffsetY("pen", "mouse")).toBe(0);
+    expect(penTipOffsetY("finger", "touch")).toBe(0);
+  });
+  it("smooths points toward the raw point", () => {
+    expect(smoothPoint({ x: 0, y: 0 }, { x: 1, y: 1 }, 0.5)).toEqual({ x: 0.5, y: 0.5 });
+    expect(smoothPoint({ x: 0.2, y: 0.2 }, { x: 0.4, y: 0.6 }, 1)).toEqual({ x: 0.4, y: 0.6 });
+  });
+});

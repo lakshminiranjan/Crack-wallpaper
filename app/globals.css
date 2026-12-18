@@ -13,10 +13,13 @@ body {
   overscroll-behavior-y: none;
 }
 
-/* Full-screen tracing pad: edge-to-edge, no reserved space. */
+/* Tracing pad: sized inline from visualViewport (excludes Safari's
+   bottom toolbar) so nothing is cut off behind browser chrome.
+   Fallback below is only for the first frame before JS measures. */
 .crack-pad {
   position: fixed;
-  inset: 0;
+  left: 0;
+  top: 0;
   width: 100vw;
   height: 100vh;
   height: 100dvh;

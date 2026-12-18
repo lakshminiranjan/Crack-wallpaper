@@ -9,7 +9,11 @@ import {
   drawAlignmentPattern,
   drawWallpaper,
   exportDimensions,
+  mapPadToScreen,
+  penTipOffsetY,
   sampleCrackPattern,
+  smoothPoint,
+  type PadMapping,
   type Point,
   type Stroke,
   type StyleId,
@@ -20,13 +24,17 @@ const PREVIEW_W = 540;
 export default function CrackStudio() {
   const previewRef = useRef<HTMLCanvasElement>(null);
   const padRef = useRef<HTMLCanvasElement>(null);
+  const loupeRef = useRef<HTMLCanvasElement>(null);
   const padContainerRef = useRef<HTMLDivElement>(null);
   const drawingRef = useRef<Stroke | null>(null);
   const [padOpen, setPadOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(true);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [style, setStyle] = useState<StyleId>("kintsugi");
-  const [brush, setBrush] = useState(4);
+  const [brush, setBrush] = useState(3);
+  const [tool, setTool] = useState<"pen" | "finger">("pen");
+  // Pen tip position in pad CSS px (offset above fingertip in pen mode)
+  const [penTip, setPenTip] = useState<{ x: number; y: number } | null>(null);
   const [showGuide, setShowGuide] = useState(true);
   const [exportW, setExportW] = useState(1080);
   const [exportH, setExportH] = useState(2400);
@@ -45,6 +53,12 @@ export default function CrackStudio() {
   // edge-to-edge on iOS Safari, where 100dvh alone can leave gaps
   // when browser chrome shows/hides.
   const [padViewport, setPadViewport] = useState({ w: 0, h: 0, x: 0, y: 0 });
+  // Pad-to-full-screen mapping: on iPhone Safari the pad covers only the
+  // visual viewport (bottom toolbar covers a strip), but strokes are
+  // stored in full-screen coordinates so export alignment is correct.
+  const [padMapping, setPadMapping] = useState<PadMapping>({
+    padW: 540, padH: 1170, screenW: 540, screenH: 1170, leftInset: 0, topInset: 0,
+  });
 
   const aspect = exportH / Math.max(1, exportW);
   const previewH = Math.round(PREVIEW_W * Math.min(2.6, Math.max(1.2, aspect)));
@@ -86,8 +100,70 @@ export default function CrackStudio() {
   }, [paint, previewH, padOpen]);
 
   useEffect(() => {
-    if (padOpen) paint(padRef.current);
-  }, [paint, padOpen, padSize]);
+    if (!padOpen) return;
+    const canvas = padRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    // Render the visible slice of the full-screen wallpaper: stored
+    // points are full-screen fractions, the pad shows only the part
+    // inside the visual viewport. Lines therefore stay glued to the
+    // physical cracks when Safari chrome shows/hides.
+    const m = padMapping;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.translate(
+      (-m.leftInset / Math.max(1, m.padW)) * canvas.width,
+      (-m.topInset / Math.max(1, m.padH)) * canvas.height,
+    );
+    ctx.scale(m.screenW / Math.max(1, m.padW), m.screenH / Math.max(1, m.padH));
+    drawWallpaper(ctx, canvas.width, canvas.height, strokes, style);
+    if (showGuide) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,255,255,0.9)";
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (const st of strokes) {
+        ctx.lineWidth = Math.max(1, st.width * canvas.width);
+        ctx.beginPath();
+        st.points.forEach((pt, i) => {
+          const x = pt.x * canvas.width;
+          const y = pt.y * canvas.height;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }, [padOpen, padSize, padMapping, strokes, style, showGuide]);
+
+  // Magnifier loupe: zoomed view around the pen tip while drawing.
+  useEffect(() => {
+    const loupe = loupeRef.current;
+    const pad = padRef.current;
+    if (!loupe || !pad || !penTip || padViewport.w === 0) return;
+    const ctx = loupe.getContext("2d");
+    if (!ctx) return;
+    const zoom = 2.5;
+    const srcW = (pad.width * (132 / padViewport.w)) / zoom;
+    const srcH = (pad.height * (132 / padViewport.h)) / zoom;
+    const cx = (penTip.x / padViewport.w) * pad.width;
+    const cy = (penTip.y / padViewport.h) * pad.height;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, loupe.width, loupe.height);
+    ctx.drawImage(pad, cx - srcW / 2, cy - srcH / 2, srcW, srcH, 0, 0, loupe.width, loupe.height);
+    ctx.strokeStyle = "rgba(251,191,36,0.95)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(loupe.width / 2 - 14, loupe.height / 2);
+    ctx.lineTo(loupe.width / 2 + 14, loupe.height / 2);
+    ctx.moveTo(loupe.width / 2, loupe.height / 2 - 14);
+    ctx.lineTo(loupe.width / 2, loupe.height / 2 + 14);
+    ctx.stroke();
+  }, [penTip, strokes, style, padViewport]);
 
   const detectSize = useCallback((announce = true) => {
     const dims = exportDimensions(
@@ -127,15 +203,55 @@ export default function CrackStudio() {
         w: Math.round(cssW * dpr),
         h: Math.round(cssH * dpr),
       });
+      // Full-screen mapping. Only when the pad spans (nearly) the whole
+      // device width; on desktop windows pad == screen mapping.
+      const portrait = cssH >= cssW;
+      const devW = portrait
+        ? Math.min(window.screen.width, window.screen.height)
+        : Math.max(window.screen.width, window.screen.height);
+      const devH = portrait
+        ? Math.max(window.screen.width, window.screen.height)
+        : Math.min(window.screen.width, window.screen.height);
+      const standalone =
+        window.matchMedia("(display-mode: standalone)").matches ||
+        window.matchMedia("(display-mode: fullscreen)").matches ||
+        (window.navigator as { standalone?: boolean }).standalone === true ||
+        Boolean(document.fullscreenElement);
+      if (!standalone && devW > 0 && cssW / devW > 0.92 && devH >= cssH) {
+        // Probe safe-area insets: pad top sits below status bar/notch.
+        const probe = document.createElement("div");
+        probe.style.cssText =
+          "position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left)";
+        document.body.appendChild(probe);
+        const cs = getComputedStyle(probe);
+        const safeTop = parseFloat(cs.paddingTop) || 0;
+        const safeLeft = parseFloat(cs.paddingLeft) || 0;
+        probe.remove();
+        setPadMapping({
+          padW: cssW,
+          padH: cssH,
+          screenW: devW,
+          screenH: devH,
+          leftInset: Math.min(safeLeft, Math.max(0, devW - cssW)),
+          topInset: Math.min(safeTop, Math.max(0, devH - cssH)),
+        });
+      } else {
+        setPadMapping({
+          padW: cssW, padH: cssH, screenW: cssW, screenH: cssH,
+          leftInset: 0, topInset: 0,
+        });
+      }
     };
     update();
     window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, { passive: true });
     window.addEventListener("orientationchange", update);
     document.addEventListener("fullscreenchange", update);
     window.visualViewport?.addEventListener("resize", update);
     window.visualViewport?.addEventListener("scroll", update);
     return () => {
       window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update);
       window.removeEventListener("orientationchange", update);
       document.removeEventListener("fullscreenchange", update);
       window.visualViewport?.removeEventListener("resize", update);
@@ -176,38 +292,78 @@ export default function CrackStudio() {
     }
   }
 
-  function pointFromEvent(e: React.PointerEvent<HTMLCanvasElement>): Point {
+  // Pad CSS px of the drawing tip. In pen mode with a fingertip the tip
+  // is offset above the finger so the exact point stays visible; a real
+  // stylus (Apple Pencil) or mouse draws exactly where it touches.
+  function tipFromEvent(e: React.PointerEvent<HTMLCanvasElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
+    const offset = penTipOffsetY(tool, e.pointerType);
     return {
-      x: Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
-      y: Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)),
+      x: Math.min(rect.width, Math.max(0, e.clientX - rect.left)),
+      y: Math.min(rect.height, Math.max(0, e.clientY - rect.top - offset)),
     };
+  }
+
+  function pointFromEvent(e: React.PointerEvent<HTMLCanvasElement>): Point {
+    const tip = tipFromEvent(e);
+    return mapPadToScreen(tip.x, tip.y, padMapping);
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    const stroke: Stroke = { points: [pointFromEvent(e)], width: brush / 1000 };
+    setPenTip(tipFromEvent(e));
+    const pressure =
+      e.pointerType === "pen" && e.pressure > 0 ? 0.7 + 0.6 * e.pressure : 1;
+    const stroke: Stroke = {
+      points: [pointFromEvent(e)],
+      width: (brush / 1000) * pressure,
+    };
     drawingRef.current = stroke;
     setStrokes((prev) => [...prev, stroke]);
   }
 
   function onPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
-    if (!drawingRef.current) return;
+    // Show the pen tip for stylus/mouse hover too.
+    if (!drawingRef.current) {
+      if (e.pointerType !== "touch") setPenTip(tipFromEvent(e));
+      return;
+    }
     e.preventDefault();
-    const p = pointFromEvent(e);
-    const last = drawingRef.current.points[drawingRef.current.points.length - 1];
-    if (Math.hypot(p.x - last.x, p.y - last.y) < 0.004) return;
-    drawingRef.current = {
-      ...drawingRef.current,
-      points: [...drawingRef.current.points, p],
-    };
+    setPenTip(tipFromEvent(e));
+    const events =
+      typeof e.nativeEvent.getCoalescedEvents === "function"
+        ? e.nativeEvent.getCoalescedEvents()
+        : [];
+    const raws: Point[] =
+      events.length > 0
+        ? events.map((ev) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const offset = penTipOffsetY(tool, ev.pointerType);
+            return mapPadToScreen(
+              Math.min(rect.width, Math.max(0, ev.clientX - rect.left)),
+              Math.min(rect.height, Math.max(0, ev.clientY - rect.top - offset)),
+              padMapping,
+            );
+          })
+        : [pointFromEvent(e)];
+    let pts = drawingRef.current.points;
+    for (const raw of raws) {
+      const last = pts[pts.length - 1];
+      const p = smoothPoint(last, raw, tool === "pen" ? 0.55 : 0.8);
+      if (Math.hypot(p.x - last.x, p.y - last.y) < (tool === "pen" ? 0.0015 : 0.004))
+        continue;
+      pts = [...pts, p];
+    }
+    if (pts === drawingRef.current.points) return;
+    drawingRef.current = { ...drawingRef.current, points: pts };
     const current = drawingRef.current;
     setStrokes((prev) => [...prev.slice(0, -1), current]);
   }
 
   function endStroke() {
     drawingRef.current = null;
+    setPenTip(null);
   }
 
   function download(canvas: HTMLCanvasElement, filename: string) {
@@ -335,9 +491,10 @@ export default function CrackStudio() {
               Trace your cracks
             </h2>
             <p className="mb-4 text-sm text-neutral-400">
-              Open the tracing pad on the cracked phone itself. It fills your
-              whole screen, so you can draw directly over the real cracks with
-              your finger. Close it any time — your lines are kept.
+              Open the tracing pad on the cracked phone itself and draw
+              directly over the real cracks. Pen mode puts the drawing tip
+              above your fingertip with a magnifier, so you can see the exact
+              point. Close it any time — your lines are kept.
             </p>
             <button
               onClick={openPad}
@@ -348,6 +505,12 @@ export default function CrackStudio() {
             <p className="mt-2 text-xs text-neutral-500">
               {strokes.length} line{strokes.length === 1 ? "" : "s"} traced ·{" "}
               {styleName} · export {exportW}×{exportH}px · nothing is uploaded
+            </p>
+            <p className="mt-2 text-xs text-amber-200/90">
+              iPhone tip: Safari&apos;s bottom bar covers the lowest strip of
+              the screen, so cracks there can&apos;t be traced in the browser.
+              Tap Share → “Add to Home Screen” and open CrackWallpaper from
+              there for true full screen, edge to edge.
             </p>
           </div>
 
@@ -502,9 +665,10 @@ export default function CrackStudio() {
           style={
             padViewport.w > 0
               ? {
+                  left: `${padViewport.x}px`,
+                  top: `${padViewport.y}px`,
                   width: `${padViewport.w}px`,
                   height: `${padViewport.h}px`,
-                  transform: `translate(${padViewport.x}px, ${padViewport.y}px)`,
                 }
               : undefined
           }
@@ -526,10 +690,41 @@ export default function CrackStudio() {
           />
           {strokes.length === 0 && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8 text-center text-base text-white/85">
-              Draw over your real cracks with your finger.
+              Pen mode: the tip floats above your fingertip — draw over your
+              real cracks and watch the magnifier.
               <br />
               The white line is your guide.
             </div>
+          )}
+
+          {/* Pen tip crosshair + magnifier loupe (overlay only) */}
+          {penTip && (
+            <>
+              <div
+                className="pointer-events-none absolute z-20 h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.8)]"
+                style={{ left: penTip.x, top: penTip.y }}
+                aria-hidden="true"
+              >
+                <div className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-300" />
+              </div>
+              <canvas
+                ref={loupeRef}
+                width={264}
+                height={264}
+                className="pointer-events-none absolute z-20 h-[132px] w-[132px] rounded-full border-2 border-amber-300/80 bg-black shadow-2xl"
+                style={{
+                  left: Math.min(
+                    Math.max(8, penTip.x - 66),
+                    Math.max(8, padViewport.w - 140),
+                  ),
+                  top:
+                    penTip.y > 190
+                      ? penTip.y - 176
+                      : Math.min(penTip.y + 72, Math.max(8, padViewport.h - 140)),
+                }}
+                aria-hidden="true"
+              />
+            </>
           )}
 
           {/* Minimal floating affordance when controls are hidden:
@@ -539,7 +734,10 @@ export default function CrackStudio() {
             <button
               onClick={() => setControlsOpen(true)}
               className="absolute right-3 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-black/35 text-lg text-white/90 backdrop-blur-sm"
-              style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 12px)" }}
+              style={{
+                bottom: "calc(min(env(safe-area-inset-bottom, 0px), 24px) + 12px)",
+                right: "calc(min(env(safe-area-inset-right, 0px), 24px) + 12px)",
+              }}
               aria-label="Show controls"
               aria-expanded={false}
             >
@@ -579,7 +777,7 @@ export default function CrackStudio() {
               className="absolute inset-x-0 bottom-0 space-y-2 bg-black/60 px-3 pt-2 backdrop-blur-sm"
               style={{
                 paddingBottom:
-                  "calc(env(safe-area-inset-bottom, 0px) + 12px)",
+                  "calc(min(env(safe-area-inset-bottom, 0px), 24px) + 12px)",
               }}
             >
               <div className="flex gap-2 overflow-x-auto pb-1">
@@ -598,6 +796,22 @@ export default function CrackStudio() {
                 ))}
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <div className="flex overflow-hidden rounded-full border border-white/40" role="group" aria-label="Drawing tool">
+                  <button
+                    className={`px-3 py-2 text-xs font-semibold ${tool === "pen" ? "bg-amber-400 text-black" : "text-white"}`}
+                    onClick={() => setTool("pen")}
+                    aria-pressed={tool === "pen"}
+                  >
+                    🖊 Pen
+                  </button>
+                  <button
+                    className={`px-3 py-2 text-xs font-semibold ${tool === "finger" ? "bg-amber-400 text-black" : "text-white"}`}
+                    onClick={() => setTool("finger")}
+                    aria-pressed={tool === "finger"}
+                  >
+                    👆 Finger
+                  </button>
+                </div>
                 <button
                   className="rounded-full bg-white px-3 py-2 text-xs font-medium text-black"
                   onClick={() => {
@@ -622,10 +836,10 @@ export default function CrackStudio() {
                   Clear
                 </button>
                 <label className="flex items-center gap-1 text-xs text-white">
-                  Width
+                  {tool === "pen" ? "Pen width" : "Width"}
                   <input
                     type="range"
-                    min={2}
+                    min={1}
                     max={10}
                     value={brush}
                     onChange={(e) => setBrush(Number(e.target.value))}
