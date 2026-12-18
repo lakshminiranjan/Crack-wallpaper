@@ -393,3 +393,55 @@ export function drawAlignmentPattern(ctx: Ctx, w: number, h: number) {
   ctx.fillText("Corners should sit near screen edges,", w / 2, h * 0.86);
   ctx.fillText("not cut off or floating far inside.", w / 2, h * 0.86 + w * 0.05);
 }
+
+/** Composite exact traced cracks over an AI-generated image.
+ * Glow is strongest near the impact point and fades with distance,
+ * so it looks like light bursting from where the subject touches. */
+export function drawAiWallpaper(
+  ctx: Ctx, w: number, h: number,
+  image: CanvasImageSource & { width: number; height: number },
+  strokes: Stroke[], impact: Point,
+) {
+  // cover-fit AI image
+  const scale = Math.max(w / image.width, h / image.height);
+  const dw = image.width * scale, dh = image.height * scale;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(image, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  // radial burst at impact
+  const ix = impact.x * w, iy = impact.y * h;
+  const burst = ctx.createRadialGradient(ix, iy, 0, ix, iy, w * 0.55);
+  burst.addColorStop(0, "rgba(255,240,200,0.55)");
+  burst.addColorStop(0.35, "rgba(255,200,90,0.18)");
+  burst.addColorStop(1, "rgba(255,200,90,0)");
+  ctx.save(); ctx.globalCompositeOperation = "screen";
+  ctx.fillStyle = burst; ctx.fillRect(0, 0, w, h); ctx.restore();
+
+  const glowAt = (p: Point) => {
+    const d = Math.hypot(p.x - impact.x, (p.y - impact.y) * 0.55);
+    return Math.max(0.12, 1 - d / 0.85);
+  };
+  ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.globalCompositeOperation = "screen";
+  for (const pass of [
+    { widthScale: 4.2, alpha: 0.35, blur: 0.03 },
+    { widthScale: 2.0, alpha: 0.75, blur: 0.016 },
+    { widthScale: 0.8, alpha: 1, blur: 0.006 },
+  ]) {
+    ctx.shadowColor = "#ffcf6e"; ctx.shadowBlur = pass.blur * w;
+    for (const s of strokes) {
+      for (let i = 1; i < s.points.length; i++) {
+        const a = s.points[i - 1], b = s.points[i];
+        const g = (glowAt(a) + glowAt(b)) / 2;
+        ctx.strokeStyle = `rgba(255,${Math.round(210 + 40 * g)},${Math.round(120 + 110 * g)},${pass.alpha * g})`;
+        ctx.lineWidth = Math.max(1, s.width * w * pass.widthScale * (0.6 + 0.7 * g));
+        ctx.beginPath(); ctx.moveTo(a.x * w, a.y * h); ctx.lineTo(b.x * w, b.y * h); ctx.stroke();
+      }
+      if (s.points.length === 1) {
+        const p = s.points[0];
+        ctx.fillStyle = "rgba(255,240,200,0.9)";
+        ctx.beginPath(); ctx.arc(p.x * w, p.y * h, Math.max(2, w * 0.006), 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}

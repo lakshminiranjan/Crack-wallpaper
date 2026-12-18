@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AI_PRESETS, estimateImpact } from "@/lib/ai";
 import {
   STYLES,
   clampDimension,
+  drawAiWallpaper,
   drawAlignmentPattern,
   drawWallpaper,
   exportDimensions,
@@ -30,6 +32,14 @@ export default function CrackStudio() {
   const [exportH, setExportH] = useState(2400);
   const [message, setMessage] = useState<string | null>(null);
   const [padSize, setPadSize] = useState({ w: 540, h: 1170 });
+  const [aiPrompt, setAiPrompt] = useState<string>(AI_PRESETS[0].prompt);
+  const [impact, setImpact] = useState<Point | null>(null);
+  const [aiImage, setAiImage] = useState<HTMLImageElement | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiElapsed, setAiElapsed] = useState(0);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiSeed, setAiSeed] = useState<number | null>(null);
+  const effectiveImpact = impact ?? estimateImpact(strokes);
   // CSS-pixel size/offset of the visual viewport. The pad container is
   // sized from this (not layout flow) so it fills the real screen
   // edge-to-edge on iOS Safari, where 100dvh alone can leave gaps
@@ -44,6 +54,10 @@ export default function CrackStudio() {
       if (!canvas) return;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
+      if (aiImage && canvas === previewRef.current) {
+        drawAiWallpaper(ctx, canvas.width, canvas.height, aiImage, strokes, effectiveImpact);
+        return;
+      }
       drawWallpaper(ctx, canvas.width, canvas.height, strokes, style);
       if (showGuide) {
         ctx.save();
@@ -64,7 +78,7 @@ export default function CrackStudio() {
         ctx.restore();
       }
     },
-    [strokes, style, showGuide],
+    [strokes, style, showGuide, aiImage, effectiveImpact],
   );
 
   useEffect(() => {
@@ -223,8 +237,9 @@ export default function CrackStudio() {
     canvas.height = h;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    drawWallpaper(ctx, w, h, strokes, style);
-    download(canvas, `crack-wallpaper-${style}-${w}x${h}.png`);
+    if (aiImage) drawAiWallpaper(ctx, w, h, aiImage, strokes, effectiveImpact);
+    else drawWallpaper(ctx, w, h, strokes, style);
+    download(canvas, `crack-wallpaper-${aiImage ? "ai" : style}-${w}x${h}.png`);
     setMessage(
       `Downloaded ${w}×${h} PNG. Set it as wallpaper with parallax/zoom OFF and no cropping, so the art lines up with your real cracks.`,
     );
@@ -245,6 +260,36 @@ export default function CrackStudio() {
     );
   }
 
+  async function generateAi(newSeed = false) {
+    if (strokes.length === 0) {
+      setAiError("Trace your cracks first (or tap Sample in the pad), then generate.");
+      return;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const key = `crack-ai-${today}`;
+    const used = Number(localStorage.getItem(key) || 0);
+    if (used >= 10) { setAiError("Daily free AI limit reached on this device (10). Free styles still work."); return; }
+    setAiBusy(true); setAiError(null); setAiElapsed(0);
+    const started = Date.now();
+    const tick = setInterval(() => setAiElapsed(Math.round((Date.now() - started) / 1000)), 1000);
+    try {
+      const seed = newSeed || aiSeed === null ? Math.floor(Math.random() * 1e9) : aiSeed;
+      const res = await fetch("/api/generate", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: aiPrompt, impact: effectiveImpact, width: exportW, height: exportH, seed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "AI generation failed. Try again.");
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => { img.onload = () => resolve(); img.onerror = () => reject(new Error("Could not load AI image.")); img.src = data.image; });
+      setAiImage(img); setAiSeed(data.seed ?? seed);
+      localStorage.setItem(key, String(used + 1));
+      setMessage("AI scene created with your exact cracks glowing on top. Download it below at your screen size.");
+    } catch (e) {
+      setAiError(e instanceof Error ? e.message : "AI generation failed.");
+    } finally { clearInterval(tick); setAiBusy(false); }
+  }
+
   const styleName = STYLES.find((s) => s.id === style)?.name ?? style;
 
   return (
@@ -253,10 +298,17 @@ export default function CrackStudio() {
         {/* Non-interactive preview: pointer-events-none so the page scrolls */}
         <div>
           <div
-            className="pointer-events-none relative mx-auto w-full max-w-[320px] overflow-hidden rounded-[2rem] border-4 border-neutral-800 bg-black shadow-2xl select-none"
+            className="relative mx-auto cursor-crosshair w-full max-w-[320px] overflow-hidden rounded-[2rem] border-4 border-neutral-800 bg-black shadow-2xl select-none"
             style={{ aspectRatio: `${PREVIEW_W} / ${previewH}` }}
-            aria-hidden="true"
+            role="button"
+            aria-label="Preview. Tap to set the AI touch point"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setImpact({ x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) });
+            }}
           >
+            <div className="pointer-events-none absolute z-10 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-amber-300 bg-amber-400/40 shadow-[0_0_18px_rgba(251,191,36,0.9)]"
+              style={{ left: `${effectiveImpact.x * 100}%`, top: `${effectiveImpact.y * 100}%` }} />
             <canvas
               ref={previewRef}
               width={PREVIEW_W}
@@ -272,7 +324,7 @@ export default function CrackStudio() {
             )}
           </div>
           <p className="mt-3 text-center text-xs text-neutral-500">
-            Preview only — tracing happens in the full-screen pad, sized to
+            Tap preview to set AI touch point. Tracing happens in the full-screen pad, sized to
             your phone screen.
           </p>
         </div>
@@ -319,6 +371,64 @@ export default function CrackStudio() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="rounded-3xl border border-amber-400/40 bg-amber-400/5 p-4">
+            <h2 className="mb-2 text-sm font-semibold tracking-wide text-amber-300 uppercase">
+              ✨ Create with AI — your imagination on your cracks
+            </h2>
+            <p className="mb-3 text-sm text-neutral-300">
+              Describe any scene. AI creates it, then your exact traced cracks
+              are composited on top, glowing brightest at the touch point — so
+              it still lines up with your real screen. Example: a warrior
+              touching the glass with a sword, cracks bursting with light.
+            </p>
+            <div className="mb-3 flex flex-wrap gap-2">
+              {AI_PRESETS.map((preset) => (
+                <button key={preset.id} onClick={() => setAiPrompt(preset.prompt)}
+                  className={`rounded-full border px-3 py-1.5 text-xs ${aiPrompt === preset.prompt ? "border-amber-400 bg-amber-400 text-black" : "border-neutral-700 text-neutral-200"}`}>
+                  {preset.name}
+                </button>
+              ))}
+            </div>
+            <textarea value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} maxLength={400} rows={3}
+              placeholder="Describe your scene… e.g. a warrior touching the screen with a glowing sword"
+              className="w-full rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white"
+              aria-label="Describe the AI image" />
+            <p className="mt-2 text-xs text-neutral-400">
+              Touch point: tap on the preview image to choose where the sword /
+              finger / light touches. Currently{" "}
+              {impact ? "your chosen point" : "auto-detected from your cracks"}.
+              {impact && (
+                <button className="ml-2 underline" onClick={() => setImpact(null)}>Reset to auto</button>
+              )}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button onClick={() => generateAi(false)} disabled={aiBusy}
+                className="rounded-full bg-amber-400 px-5 py-2.5 text-sm font-bold text-black disabled:opacity-50">
+                {aiBusy ? `Creating… ${aiElapsed}s (can take up to ~45s)` : aiImage ? "Generate again" : "Generate AI wallpaper"}
+              </button>
+              {aiImage && (
+                <button onClick={() => generateAi(true)} disabled={aiBusy}
+                  className="rounded-full border border-neutral-600 px-5 py-2.5 text-sm text-white disabled:opacity-50">
+                  New variation
+                </button>
+              )}
+              {aiImage && (
+                <button onClick={() => setAiImage(null)} className="rounded-full border border-neutral-700 px-4 py-2.5 text-sm text-neutral-300">
+                  Back to styles
+                </button>
+              )}
+            </div>
+            {aiError && <p className="mt-3 rounded-xl border border-red-900 bg-red-950/50 p-3 text-sm text-red-200">{aiError}</p>}
+            <p className="mt-3 text-xs text-neutral-500">
+              Honest notes: free AI service is rate-limited and may add a small
+              watermark; your description is sent to the AI provider to create
+              the image, but we store nothing and there is no login. Face
+              likeness from a selfie is coming with a better AI model — for now
+              describe the character you imagine. Daily limit: 10 generations
+              per device (best-effort in this version).
+            </p>
           </div>
 
           <div>

@@ -1,7 +1,10 @@
 # CrackWallpaper — Product Spec (for review before building AI version)
 
 Date: 18 December 2026
-Status: **Draft for user review. Do not build the AI flow until decisions in §10 are picked.**
+Status: **AI v1 shipped 2026-12-18** (user approved hybrid plan). Method A:
+AI scene (Pollinations anonymous, rate-limited, may watermark) + exact
+traced-crack glow overlay in browser. No login/database. Face likeness
+deferred to better model (Cloudflare/fal). Original draft below.
 
 ## 1. Idea in one line
 

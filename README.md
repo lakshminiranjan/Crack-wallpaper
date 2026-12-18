@@ -8,8 +8,14 @@ Glass, Camouflage), and download a PNG at your exact screen resolution.
 Set it as wallpaper with parallax/zoom off so the art lines up with the
 real cracks. An alignment-test download helps check cropping first.
 
-Everything runs in the browser (HTML Canvas). No backend, no database,
-no accounts, no uploads, no AI APIs in this MVP.
+Procedural styles run fully in the browser. AI scene generation (v1)
+sends only your text description to Pollinations' free anonymous image
+service via a server route (`app/api/generate/route.ts`); your exact
+traced cracks are then composited over the AI image in the browser so
+alignment with the real screen is preserved. No database, no accounts,
+nothing stored. Anonymous AI tier is rate-limited (~45s/IP) and may add
+a watermark. Face likeness from a selfie is deferred to a better model
+(Cloudflare Workers AI / fal FLUX edit are the upgrade path).
 
 ## Stack
 
@@ -29,7 +35,9 @@ npm run dev
 
 ## Status / TODO
 
-- MVP: trace, 5 styles, sample pattern, exact-size PNG export, alignment test.
+- Basic: trace, 5 styles, sample pattern, exact-size PNG export, alignment test.
+- AI v1: describe a scene (presets incl. warrior sword), touch-point
+  selection, AI generation + exact crack glow overlay, regenerate.
 - Not yet: photo upload + automatic crack detection, accounts, payments,
   premium style packs, sharing gallery.
 - This is art/camouflage for a cracked screen. It does not repair the screen.

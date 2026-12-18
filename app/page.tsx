@@ -14,14 +14,14 @@ export default function Home() {
         </h1>
         <p className="mx-auto mt-4 max-w-2xl text-base text-neutral-400">
           Every broken screen has a pattern nobody else has. Trace your cracks
-          right on this page, turn them into gold veins, lightning or neon, and
-          download a wallpaper made only for your phone. Free, no sign-up, and
-          nothing leaves your browser.
+          right on this page, turn them into gold veins — or describe any scene and let AI create it
+          around your cracks, glowing where a warrior's sword touches the glass.
+          Free, no sign-up.
         </p>
         <div className="mx-auto mt-6 grid max-w-3xl gap-3 text-left sm:grid-cols-3">
           {[
             ["1 · Trace", "Open this on the cracked phone and draw over the real cracks with your finger."],
-            ["2 · Style", "Kintsugi gold, lightning, neon circuit, stained glass — or camouflage to hide them."],
+            ["2 · Imagine", "Pick a style, or describe your own AI scene — warrior, galaxy, neon city, anything."],
             ["3 · Set it", "Download at your exact screen size. Parallax/zoom OFF so it lines up perfectly."],
           ].map(([title, body]) => (
             <div key={title} className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4">
@@ -46,7 +46,7 @@ export default function Home() {
             wallpapers. Use the alignment test download first, disable
             parallax/perspective zoom, and adjust the export size if needed.
           </p>
-          <p>Built as a free basic version. Photo-based crack detection and premium styles may come later.</p>
+          <p>AI v1 uses a free image service (rate-limited, may watermark). Face likeness from a selfie and photo crack detection may come later.</p>
         </div>
       </footer>
     </main>
