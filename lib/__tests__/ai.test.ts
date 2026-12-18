@@ -7,8 +7,9 @@ describe("ai prompt builder", () => {
   it("includes scene, touch point, glowing cracks, clock space, no text", () => {
     const p = buildAiPrompt("a warrior with a sword", { x: 0.62, y: 0.34 });
     expect(p).toContain("a warrior with a sword");
-    expect(p).toContain("sword tip touches the glass");
-    expect(p).toContain("phone clock");
+    expect(p).toContain("sword tip touches the glass at the upper center");
+    expect(p).toContain("no cracks");
+    expect(p).toContain("glowing fracture to be added later");
     expect(p).toContain("no text");
   });
   it("labels impact positions", () => {
@@ -34,10 +35,10 @@ describe("validatePrompt", () => {
 describe("generationSize", () => {
   it("portrait capped size", () => {
     const s = generationSize(1170, 2532);
-    expect(s.width).toBe(768);
-    expect(s.height).toBeGreaterThan(1200);
-    expect(s.height).toBeLessThanOrEqual(1600);
-    expect(generationSize(0, 0).height).toBeGreaterThan(768);
+    expect(s.width).toBe(576);
+    expect(s.height).toBeGreaterThan(900);
+    expect(s.height).toBeLessThanOrEqual(1152);
+    expect(generationSize(0, 0).height).toBeGreaterThan(576);
   });
 });
 
@@ -48,7 +49,8 @@ describe("crack meanings", () => {
       "portal", "spider", "dragon", "custom",
     ]);
     for (const m of CRACK_MEANINGS) {
-      expect(m.crackRole.length).toBeGreaterThan(40);
+      expect(m.crackRole.length).toBeGreaterThan(30);
+      expect(m.avoid).toContain("no cracks");
       expect(m.glow.r).toBeGreaterThanOrEqual(0);
     }
     expect(getMeaning("nonsense").id).toBe("sword");
@@ -60,16 +62,16 @@ describe("crack meanings", () => {
     const p = buildAiPrompt(getMeaning("lightning").prompt, impact, {
       meaningId: "lightning", crackSummary: geo.summary,
     });
-    expect(p).toContain("crack itself is the lightning bolt");
-    expect(p).toContain(geo.summary);
-    expect(p).toContain("crack is the story and focal point");
-    expect(p).toContain("not a decoration on a background");
-    expect(p).toContain("light emanates from the crack itself");
+    // Short prompt: AI must NOT draw its own lightning/cracks (they
+    // compete with the real traced crack composited afterwards).
+    expect(p).toContain("no lightning bolts, no cracks");
+    expect(p).toContain("lightning is about to strike");
+    expect(p.length).toBeLessThan(600);
   });
   it("custom description is auto-enhanced with crack meaning", () => {
     const p = buildAiPrompt("a robot cat in a neon alley", { x: 0.2, y: 0.8 }, { meaningId: "custom" });
     expect(p).toContain("a robot cat in a neon alley");
-    expect(p).toContain("central subject and turning point");
+    expect(p).toContain("interacts with a bright glowing point");
     expect(p).toContain("the lower-left");
   });
 });

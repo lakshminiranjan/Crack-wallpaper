@@ -17,8 +17,12 @@ export interface CrackMeaning {
   blurb: string;
   /** Scene the AI is asked to create (user-editable for custom). */
   prompt: string;
-  /** The role the crack itself plays in the story of the image. */
+  /** Short directive: how the subject interacts with the crack point. */
   crackRole: string;
+  /** Things the AI must NOT draw itself — the real traced crack is
+   * composited afterwards, so AI-drawn cracks/lightning would compete
+   * with it and break the meaning (verified by test generation). */
+  avoid: string;
   /** Glow colour for compositing the exact traced crack into the scene. */
   glow: { r: number; g: number; b: number };
 }
@@ -29,9 +33,10 @@ export const CRACK_MEANINGS: CrackMeaning[] = [
     name: "⚔️ Sword strike",
     blurb: "A warrior's sword just struck your glass",
     prompt:
-      "a brave ancient warrior in dramatic armour lunging toward the viewer, the tip of a glowing sword striking the glass screen",
+      "one ancient warrior in profile thrusting a single glowing sword forward, dark smoky battlefield, dramatic golden rim light, one sword only",
     crackRole:
-      "the crack is the fracture caused by the sword strike: the sword tip touches the glass exactly at the impact point and bright cracks burst outward from the blade, sparks flying, the warrior reacting to the strike",
+      "the sword tip touches the glass at {impact}, sparks bursting from that exact point",
+    avoid: "no cracks, no shattered glass, no lightning",
     glow: { r: 255, g: 205, b: 110 },
   },
   {
@@ -39,9 +44,10 @@ export const CRACK_MEANINGS: CrackMeaning[] = [
     name: "⚡ Lightning bolt",
     blurb: "Your crack is the lightning splitting the sky",
     prompt:
-      "a violent thunderstorm over dark mountains at night, rain and dramatic clouds",
+      "dark storm clouds over mountain silhouettes at night, deep blue and black sky, moody and empty",
     crackRole:
-      "the crack itself is the lightning bolt: a branching electric bolt splits the storm sky along the crack's exact path, striking down to the impact point, lighting the clouds from within",
+      "one bright glowing point in the clouds at {impact} where lightning is about to strike, electric blue light glowing behind the clouds there",
+    avoid: "no lightning bolts, no cracks, no electric lines",
     glow: { r: 170, g: 205, b: 255 },
   },
   {
@@ -49,9 +55,10 @@ export const CRACK_MEANINGS: CrackMeaning[] = [
     name: "🌋 Glowing river / lava",
     blurb: "A river of light flows through the crack",
     prompt:
-      "a dark volcanic landscape at dusk with black rock plains and distant mountains",
+      "dark volcanic black rock plain at dusk, distant mountains, ember-orange glow on the horizon",
     crackRole:
-      "the crack is a glowing river of lava flowing through the dark rock along the crack's exact path, brightest at the impact point where it bursts from the ground, molten light reflecting on the surrounding stone",
+      "molten lava bursting from the ground at {impact}, orange light reflecting on the black rock around it",
+    avoid: "no lava rivers, no cracks, no glowing lines",
     glow: { r: 255, g: 140, b: 60 },
   },
   {
@@ -59,9 +66,10 @@ export const CRACK_MEANINGS: CrackMeaning[] = [
     name: "🌿 Tree roots / vines",
     blurb: "Life grows out of the crack",
     prompt:
-      "an ancient magical forest with a great tree, soft morning light through leaves, moss and small flowers",
+      "ancient magical forest, one great tree, soft green morning light, moss and mist",
     crackRole:
-      "the crack is where glowing tree roots and vines grow out of the earth and spread across the scene along the crack's exact branching path, leaves and small flowers sprouting from the lines, life emerging from the fracture",
+      "glowing roots and vines growing out of the earth at {impact}, small leaves and flowers sprouting there",
+    avoid: "no vines across the image, no cracks, no glowing lines",
     glow: { r: 150, g: 255, b: 170 },
   },
   {
@@ -69,9 +77,10 @@ export const CRACK_MEANINGS: CrackMeaning[] = [
     name: "✨ Gold veins",
     blurb: "Kintsugi: broken, repaired with gold",
     prompt:
-      "dark black marble and deep indigo ceramic with elegant Japanese kintsugi art, museum lighting",
+      "dark black marble and deep indigo ceramic surface, elegant Japanese kintsugi style, museum spotlight",
     crackRole:
-      "the crack is repaired with rivers of molten gold in kintsugi style, gold veins following the crack's exact path and pooling brightest at the impact point, celebrating the break instead of hiding it",
+      "molten gold pooling and glowing brightest at {impact} on the dark marble",
+    avoid: "no gold veins, no cracks, no lines on the marble",
     glow: { r: 255, g: 200, b: 80 },
   },
   {
@@ -79,9 +88,10 @@ export const CRACK_MEANINGS: CrackMeaning[] = [
     name: "🌀 Portal / energy crack",
     blurb: "Another world shines through the crack",
     prompt:
-      "a cosmic galaxy with purple nebula clouds and bright stars beyond a torn opening in reality",
+      "cosmic galaxy, purple nebula and bright stars, deep dark space",
     crackRole:
-      "the crack is a tear in reality itself: a glowing portal fracture along the crack's exact path, cosmic light and stars spilling through the opening into the dark foreground, energy radiating from the impact point",
+      "a bright portal of cosmic light opening at {impact}, stars and purple energy spilling out",
+    avoid: "no cracks, no glowing lines, no torn edges",
     glow: { r: 200, g: 150, b: 255 },
   },
   {
@@ -89,9 +99,10 @@ export const CRACK_MEANINGS: CrackMeaning[] = [
     name: "🕷️ Spider web",
     blurb: "A spider sits at the centre of your crack",
     prompt:
-      "a moonlit gothic garden at night with dew, mist and silvery light",
+      "moonlit gothic garden at night, mist, dew and silvery moonlight, dark background",
     crackRole:
-      "the crack is a giant spider web stretched across the scene along the crack's exact branching lines, dew drops sparkling on the threads, a small elegant spider sitting exactly at the impact point at the centre of its web",
+      "one small elegant spider sitting at {impact}, dew drops sparkling around it",
+    avoid: "no spider web, no cracks, no threads",
     glow: { r: 220, g: 235, b: 255 },
   },
   {
@@ -99,9 +110,10 @@ export const CRACK_MEANINGS: CrackMeaning[] = [
     name: "🐉 Dragon emerging",
     blurb: "A dragon breaks through the crack",
     prompt:
-      "a majestic dragon with glowing scales and wings emerging toward the viewer, embers and dramatic cinematic light",
+      "majestic dragon close-up pushing toward the viewer, glowing scales, wings, embers, dark cinematic background",
     crackRole:
-      "the crack is the opening the dragon is breaking through: the dragon's claw and head push through the fractured glass at the impact point, glowing cracks spreading outward from where it forces its way into our world",
+      "the dragon's claw reaches toward the viewer and touches the glass at {impact}, embers bursting there",
+    avoid: "no cracks, no shattered glass, no lightning",
     glow: { r: 255, g: 170, b: 90 },
   },
   {
@@ -110,7 +122,8 @@ export const CRACK_MEANINGS: CrackMeaning[] = [
     blurb: "Your own imagination, crack at the centre",
     prompt: "",
     crackRole:
-      "the crack is the central subject and turning point of the scene: whatever is described interacts with, emerges from, flows through or is caused by the glowing fracture, which follows the crack's exact path and shines brightest at the impact point",
+      "the main subject interacts with a bright glowing point at {impact}, light bursting from that exact point",
+    avoid: "no cracks, no shattered glass, no glowing lines",
     glow: { r: 255, g: 220, b: 150 },
   },
 ];
@@ -234,26 +247,23 @@ export interface AiPromptOptions {
   strokes?: Stroke[];
 }
 
-/** Build the AI prompt so the crack has MEANING in the scene: it is the
- * central subject/action (sword fracture, lightning, river, roots…),
- * the composition is built around its real shape/position, and light
- * emanates from it — not a generic static background with lines on top. */
+/** Build the AI prompt. Lessons from real test generations with the
+ * free Sana model: long geometry descriptions confuse it, and if asked
+ * for cracks/lightning it draws its OWN in the wrong place, competing
+ * with the real traced crack composited afterwards. So: short vivid
+ * scene, subject interacting at the impact point, dark simple
+ * background, and explicitly NO cracks/lines from the AI — the user's
+ * exact crack becomes the glowing fracture on top. */
 export function buildAiPrompt(userPrompt: string, impact: Point, opts: AiPromptOptions = {}): string {
   const meaning = getMeaning(opts.meaningId);
-  const summary =
-    sanitizeCrackSummary(opts.crackSummary) ??
-    (opts.strokes ? crackGeometry(opts.strokes, impact).summary : null) ??
-    `a glowing fracture spreading from ${impactPositionLabel(impact)} of the image`;
+  const where = impactPositionLabel(impact);
+  const role = meaning.crackRole.replace("{impact}", where);
   return [
     userPrompt,
-    `vertical phone wallpaper composition, portrait orientation, full-bleed artwork`,
-    `the most important element of the whole image is ${summary}`,
-    meaning.crackRole,
-    `compose the entire scene around this fracture: the subject, action and lighting are all built around the crack's shape and position, the crack is the story and focal point of the image, not a decoration on a background`,
-    `light emanates from the crack itself, illuminating the scene around it, brightest at the impact point at ${impactPositionLabel(impact)} of the image and fading along the branches`,
-    `leave a darker calmer area along the crack's path so the glowing fracture stands out clearly, dramatic cinematic lighting, highly detailed digital art`,
-    `leave calm darker space at the top for a phone clock`,
-    `no text, no letters, no watermark, no logo, no phone frame`,
+    role,
+    `dark simple background, strong contrast, cinematic digital art, vertical portrait wallpaper, subject large and close`,
+    `empty dark space around ${where} for a glowing fracture to be added later`,
+    `${meaning.avoid}, no text, no watermark, no logo, no phone frame`,
   ].join(", ");
 }
 
@@ -261,8 +271,10 @@ export function buildAiPrompt(userPrompt: string, impact: Point, opts: AiPromptO
 export function generationSize(exportW: number, exportH: number): { width: number; height: number } {
   const w = Number.isFinite(exportW) && exportW > 0 ? exportW : 1080;
   const h = Number.isFinite(exportH) && exportH > 0 ? exportH : 2400;
-  const aspect = Math.min(2.6, Math.max(1.4, h / w));
-  const width = 768;
-  const height = Math.min(1600, Math.round((width * aspect) / 16) * 16);
+  // Free model returns ~0.6MP and extreme tall aspects give empty
+  // middles; ~1:2 portrait composes better and cover-crops to screen.
+  const aspect = Math.min(2.0, Math.max(1.5, h / w));
+  const width = 576;
+  const height = Math.round((width * aspect) / 16) * 16;
   return { width, height };
 }

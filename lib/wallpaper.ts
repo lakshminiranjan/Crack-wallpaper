@@ -42,8 +42,8 @@ export function sampleCrackPattern(): Stroke[] {
   const cy = 0.34;
   const strokes: Stroke[] = [];
   // Radial cracks from impact point
-  for (let i = 0; i < 11; i++) {
-    const angle = (i / 11) * Math.PI * 2 + rand() * 0.35;
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2 + rand() * 0.5;
     const len = 0.22 + rand() * 0.45;
     const pts: Point[] = [{ x: cx, y: cy }];
     let x = cx;
@@ -51,25 +51,12 @@ export function sampleCrackPattern(): Stroke[] {
     let a = angle;
     const steps = 7;
     for (let sIdx = 0; sIdx < steps; sIdx++) {
-      a += (rand() - 0.5) * 0.45;
+      a += (rand() - 0.5) * 0.7;
       x += Math.cos(a) * (len / steps);
       y += Math.sin(a) * (len / steps) * 0.55;
       pts.push({ x: clamp01(x), y: clamp01(y) });
     }
     strokes.push({ points: pts, width: 0.004 });
-  }
-  // Concentric arc cracks
-  for (const r of [0.09, 0.16, 0.25]) {
-    const start = rand() * Math.PI;
-    const pts: Point[] = [];
-    for (let t = 0; t <= 14; t++) {
-      const a = start + (t / 14) * Math.PI * 1.5;
-      pts.push({
-        x: clamp01(cx + Math.cos(a) * r * (0.92 + rand() * 0.16)),
-        y: clamp01(cy + Math.sin(a) * r * 0.55 * (0.92 + rand() * 0.16)),
-      });
-    }
-    strokes.push({ points: pts, width: 0.003 });
   }
   // A long corner crack
   strokes.push({
@@ -421,6 +408,18 @@ export function drawAiWallpaper(
   const dw = image.width * scale, dh = image.height * scale;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h);
   ctx.drawImage(image, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  // Darken + vignette the scene so the glowing crack is the focal
+  // point (test generations were bright/busy and the crack got lost),
+  // and a bottom gradient softens the free provider's watermark area.
+  ctx.save();
+  ctx.fillStyle = "rgba(0,0,10,0.28)"; ctx.fillRect(0, 0, w, h);
+  const vig = ctx.createRadialGradient(w / 2, h * 0.42, w * 0.25, w / 2, h * 0.5, h * 0.75);
+  vig.addColorStop(0, "rgba(0,0,0,0)"); vig.addColorStop(1, "rgba(0,0,0,0.55)");
+  ctx.fillStyle = vig; ctx.fillRect(0, 0, w, h);
+  const bottom = ctx.createLinearGradient(0, h * 0.9, 0, h);
+  bottom.addColorStop(0, "rgba(0,0,0,0)"); bottom.addColorStop(1, "rgba(0,0,0,0.75)");
+  ctx.fillStyle = bottom; ctx.fillRect(0, h * 0.9, w, h * 0.1);
+  ctx.restore();
 
   const ix = impact.x * w, iy = impact.y * h;
   // Light spill: the crack illuminates the scene around it.
@@ -443,17 +442,27 @@ export function drawAiWallpaper(
 
   const glowAt = (p: Point) => {
     const d = Math.hypot(p.x - impact.x, (p.y - impact.y) * 0.55);
-    return Math.max(0.12, 1 - d / 0.85);
+    return Math.max(0.05, Math.pow(1 - Math.min(1, d / 0.8), 1.4));
   };
+  // Dark underlay first: a soft shadow trench under the glow makes
+  // the fracture look carved into the scene, not pasted on top.
+  ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.shadowColor = "rgba(0,0,0,0.9)"; ctx.shadowBlur = 0.012 * w;
+  for (const s of strokes) {
+    ctx.strokeStyle = "rgba(0,0,0,0.55)";
+    ctx.lineWidth = Math.max(2, s.width * w * 3.2);
+    traceStroke(ctx, s, w, h); ctx.stroke();
+  }
+  ctx.restore();
   ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
   ctx.globalCompositeOperation = "screen";
   // Halo -> body -> hot core. Wider/softer passes embed the crack in
   // the scene's lighting; the thin core keeps exact alignment readable.
   for (const pass of [
-    { widthScale: 9, alpha: 0.14, blur: 0.055 },
-    { widthScale: 4.6, alpha: 0.3, blur: 0.032 },
-    { widthScale: 2.1, alpha: 0.7, blur: 0.016 },
-    { widthScale: 0.85, alpha: 1, blur: 0.006 },
+    { widthScale: 7, alpha: 0.16, blur: 0.05 },
+    { widthScale: 3.4, alpha: 0.38, blur: 0.026 },
+    { widthScale: 1.5, alpha: 0.85, blur: 0.012 },
+    { widthScale: 0.55, alpha: 1, blur: 0.004 },
   ]) {
     ctx.shadowColor = rgba(0.9); ctx.shadowBlur = pass.blur * w * intensity;
     for (const s of strokes) {

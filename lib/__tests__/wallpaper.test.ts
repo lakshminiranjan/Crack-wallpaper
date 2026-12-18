@@ -30,7 +30,7 @@ describe("sampleCrackPattern", () => {
     const a = sampleCrackPattern();
     const b = sampleCrackPattern();
     expect(a).toEqual(b);
-    expect(a.length).toBeGreaterThan(10);
+    expect(a.length).toBeGreaterThan(5);
     for (const s of a)
       for (const p of s.points) {
         expect(p.x).toBeGreaterThanOrEqual(0);

@@ -40,8 +40,8 @@ export default function CrackStudio() {
   const [exportH, setExportH] = useState(2400);
   const [message, setMessage] = useState<string | null>(null);
   const [padSize, setPadSize] = useState({ w: 540, h: 1170 });
-  const [meaningId, setMeaningId] = useState<CrackMeaningId>("sword");
-  const [aiPrompt, setAiPrompt] = useState<string>(CRACK_MEANINGS[0].prompt);
+  const [meaningId, setMeaningId] = useState<CrackMeaningId>("lightning");
+  const [aiPrompt, setAiPrompt] = useState<string>(getMeaning("lightning").prompt);
   const [glowIntensity, setGlowIntensity] = useState(1);
   const designRef = useRef<HTMLDivElement>(null);
   const [impact, setImpact] = useState<Point | null>(null);
@@ -594,14 +594,13 @@ export default function CrackStudio() {
               ✨ Create with AI — your crack becomes the story
             </h2>
             <p className="mb-3 text-sm text-neutral-300">
-              Not a static background with lines on top: choose what your
-              crack <em>becomes</em>. The AI builds the whole scene around
-              your crack&apos;s real shape and position
-              {strokes.length > 0 ? <> ({geometry.summary})</> : ""} — the
-              subject interacts at the touch point and light emanates from
-              the fracture. Your exact traced cracks are then composited
-              glowing into the scene, so it still lines up with your real
-              screen.
+              Choose what your crack <em>becomes</em>: the AI creates a
+              dark scene whose subject strikes / touches / emerges at your
+              touch point, and your exact traced cracks are composited as
+              the glowing fracture itself — so the crack is the story and
+              still lines up with your real screen. Tip: dark scenes
+              (lightning, sword, portal) work best; if a result looks
+              off, tap New variation.
             </p>
             <h3 className="mb-2 text-sm font-semibold text-white">
               What does your crack become?
