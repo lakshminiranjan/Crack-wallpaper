@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { buildAiPrompt, generationSize, validatePrompt } from "@/lib/ai";
+import { buildAiPrompt, generationSize, sanitizeCrackSummary, validatePrompt } from "@/lib/ai";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -59,7 +59,12 @@ export async function POST(req: NextRequest) {
   };
   const { width, height } = generationSize(Number(body.width), Number(body.height));
   const seed = Number.isFinite(Number(body.seed)) ? Math.abs(Math.floor(Number(body.seed))) % 1_000_000_000 : Math.floor(Math.random() * 1e9);
-  const fullPrompt = buildAiPrompt(v.prompt, impact);
+  // Crack meaning + geometry summary: the AI builds the scene around
+  // the crack's role and real shape/position, not a static background.
+  const fullPrompt = buildAiPrompt(v.prompt, impact, {
+    meaningId: body.meaningId,
+    crackSummary: sanitizeCrackSummary(body.crackSummary),
+  });
 
   lastByIp.set(ip, now);
   try {

@@ -13,15 +13,15 @@ export default function Home() {
           Make it art.
         </h1>
         <p className="mx-auto mt-4 max-w-2xl text-base text-neutral-400">
-          Every broken screen has a pattern nobody else has. Trace your cracks
-          right on this page, turn them into gold veins — or describe any scene and let AI create it
-          around your cracks, glowing where a warrior's sword touches the glass.
-          Free, no sign-up.
+          Every broken screen has a pattern nobody else has. Trace your cracks,
+          tap ✓ OK, then choose what your crack becomes — a sword strike,
+          lightning, a glowing river, roots, a portal — and AI builds the
+          whole scene around your real crack. Free, no sign-up.
         </p>
         <div className="mx-auto mt-6 grid max-w-3xl gap-3 text-left sm:grid-cols-3">
           {[
-            ["1 · Trace", "Open this on the cracked phone and draw over the real cracks with your finger."],
-            ["2 · Imagine", "Pick a style, or describe your own AI scene — warrior, galaxy, neon city, anything."],
+            ["1 · Trace", "Open this on the cracked phone and draw over the real cracks with the pen tool."],
+            ["2 · ✓ OK — Design", "Tap the green OK button, then choose what your crack becomes. AI builds the scene around it."],
             ["3 · Set it", "Download at your exact screen size. Parallax/zoom OFF so it lines up perfectly."],
           ].map(([title, body]) => (
             <div key={title} className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4">

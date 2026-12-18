@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AI_PRESETS, estimateImpact } from "@/lib/ai";
+import { CRACK_MEANINGS, crackGeometry, estimateImpact, getMeaning, type CrackMeaningId } from "@/lib/ai";
 import {
   STYLES,
   clampDimension,
@@ -40,7 +40,10 @@ export default function CrackStudio() {
   const [exportH, setExportH] = useState(2400);
   const [message, setMessage] = useState<string | null>(null);
   const [padSize, setPadSize] = useState({ w: 540, h: 1170 });
-  const [aiPrompt, setAiPrompt] = useState<string>(AI_PRESETS[0].prompt);
+  const [meaningId, setMeaningId] = useState<CrackMeaningId>("sword");
+  const [aiPrompt, setAiPrompt] = useState<string>(CRACK_MEANINGS[0].prompt);
+  const [glowIntensity, setGlowIntensity] = useState(1);
+  const designRef = useRef<HTMLDivElement>(null);
   const [impact, setImpact] = useState<Point | null>(null);
   const [aiImage, setAiImage] = useState<HTMLImageElement | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
@@ -48,6 +51,8 @@ export default function CrackStudio() {
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiSeed, setAiSeed] = useState<number | null>(null);
   const effectiveImpact = impact ?? estimateImpact(strokes);
+  const meaning = getMeaning(meaningId);
+  const geometry = crackGeometry(strokes, effectiveImpact);
   // CSS-pixel size/offset of the visual viewport. The pad container is
   // sized from this (not layout flow) so it fills the real screen
   // edge-to-edge on iOS Safari, where 100dvh alone can leave gaps
@@ -69,7 +74,7 @@ export default function CrackStudio() {
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
       if (aiImage && canvas === previewRef.current) {
-        drawAiWallpaper(ctx, canvas.width, canvas.height, aiImage, strokes, effectiveImpact);
+        drawAiWallpaper(ctx, canvas.width, canvas.height, aiImage, strokes, effectiveImpact, { intensity: glowIntensity, glow: meaning.glow });
         return;
       }
       drawWallpaper(ctx, canvas.width, canvas.height, strokes, style);
@@ -92,7 +97,7 @@ export default function CrackStudio() {
         ctx.restore();
       }
     },
-    [strokes, style, showGuide, aiImage, effectiveImpact],
+    [strokes, style, showGuide, aiImage, effectiveImpact, glowIntensity, meaning.glow],
   );
 
   useEffect(() => {
@@ -292,6 +297,32 @@ export default function CrackStudio() {
     }
   }
 
+  // The clear next step after tracing: OK -> design section, with the
+  // traced cracks carried over. Separate from ✕ Close (just exit pad).
+  async function okDesign() {
+    if (strokes.length === 0) {
+      setMessage("Trace at least one crack line first — or tap Sample — then tap ✓ OK.");
+      setControlsOpen(true);
+      return;
+    }
+    await closePad();
+    setMessage(
+      `✓ ${strokes.length} crack line${strokes.length === 1 ? "" : "s"} saved. Now choose what your crack becomes below, then generate or pick a style.`,
+    );
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        designRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    });
+  }
+
+  function chooseMeaning(id: CrackMeaningId) {
+    setMeaningId(id);
+    const m = getMeaning(id);
+    if (id !== "custom") setAiPrompt(m.prompt);
+    else if (CRACK_MEANINGS.some((x) => x.prompt === aiPrompt)) setAiPrompt("");
+  }
+
   // Pad CSS px of the drawing tip. In pen mode with a fingertip the tip
   // is offset above the finger so the exact point stays visible; a real
   // stylus (Apple Pencil) or mouse draws exactly where it touches.
@@ -393,7 +424,7 @@ export default function CrackStudio() {
     canvas.height = h;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    if (aiImage) drawAiWallpaper(ctx, w, h, aiImage, strokes, effectiveImpact);
+    if (aiImage) drawAiWallpaper(ctx, w, h, aiImage, strokes, effectiveImpact, { intensity: glowIntensity, glow: meaning.glow });
     else drawWallpaper(ctx, w, h, strokes, style);
     download(canvas, `crack-wallpaper-${aiImage ? "ai" : style}-${w}x${h}.png`);
     setMessage(
@@ -432,7 +463,7 @@ export default function CrackStudio() {
       const seed = newSeed || aiSeed === null ? Math.floor(Math.random() * 1e9) : aiSeed;
       const res = await fetch("/api/generate", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: aiPrompt, impact: effectiveImpact, width: exportW, height: exportH, seed }),
+        body: JSON.stringify({ prompt: aiPrompt, meaningId, crackSummary: geometry.summary, impact: effectiveImpact, width: exportW, height: exportH, seed }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "AI generation failed. Try again.");
@@ -494,7 +525,8 @@ export default function CrackStudio() {
               Open the tracing pad on the cracked phone itself and draw
               directly over the real cracks. Pen mode puts the drawing tip
               above your fingertip with a magnifier, so you can see the exact
-              point. Close it any time — your lines are kept.
+              point. When you finish tracing, tap the green
+              “✓ OK — Design my wallpaper” button in the pad.
             </p>
             <button
               onClick={openPad}
@@ -502,6 +534,14 @@ export default function CrackStudio() {
             >
               ✏️ Open tracing pad — full screen
             </button>
+            {strokes.length > 0 && (
+              <button
+                onClick={okDesign}
+                className="mt-3 block w-full rounded-full bg-emerald-400 px-6 py-4 text-base font-bold text-black shadow-lg transition hover:bg-emerald-300 sm:w-auto"
+              >
+                ✓ OK — Design my wallpaper
+              </button>
+            )}
             <p className="mt-2 text-xs text-neutral-500">
               {strokes.length} line{strokes.length === 1 ? "" : "s"} traced ·{" "}
               {styleName} · export {exportW}×{exportH}px · nothing is uploaded
@@ -514,9 +554,22 @@ export default function CrackStudio() {
             </p>
           </div>
 
+          <div ref={designRef} id="design" className="scroll-mt-4 space-y-6">
+          <div className="rounded-2xl border border-emerald-400/40 bg-emerald-400/10 p-4">
+            <h2 className="text-base font-bold text-emerald-300">
+              {strokes.length > 0
+                ? "✓ Cracks saved — now design your wallpaper"
+                : "Design your wallpaper"}
+            </h2>
+            <p className="mt-1 text-sm text-neutral-300">
+              {strokes.length > 0
+                ? `Your crack: ${geometry.summary}. Choose what it becomes below — the AI builds the whole scene around it — or pick an instant free style.`
+                : "Trace your cracks above and tap ✓ OK in the pad, then design here."}
+            </p>
+          </div>
           <div>
             <h2 className="mb-2 text-sm font-semibold tracking-wide text-neutral-300 uppercase">
-              Choose a style
+              Choose a style (instant, free)
             </h2>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {STYLES.map((s) => (
@@ -538,23 +591,35 @@ export default function CrackStudio() {
 
           <div className="rounded-3xl border border-amber-400/40 bg-amber-400/5 p-4">
             <h2 className="mb-2 text-sm font-semibold tracking-wide text-amber-300 uppercase">
-              ✨ Create with AI — your imagination on your cracks
+              ✨ Create with AI — your crack becomes the story
             </h2>
             <p className="mb-3 text-sm text-neutral-300">
-              Describe any scene. AI creates it, then your exact traced cracks
-              are composited on top, glowing brightest at the touch point — so
-              it still lines up with your real screen. Example: a warrior
-              touching the glass with a sword, cracks bursting with light.
+              Not a static background with lines on top: choose what your
+              crack <em>becomes</em>. The AI builds the whole scene around
+              your crack&apos;s real shape and position
+              {strokes.length > 0 ? <> ({geometry.summary})</> : ""} — the
+              subject interacts at the touch point and light emanates from
+              the fracture. Your exact traced cracks are then composited
+              glowing into the scene, so it still lines up with your real
+              screen.
             </p>
-            <div className="mb-3 flex flex-wrap gap-2">
-              {AI_PRESETS.map((preset) => (
-                <button key={preset.id} onClick={() => setAiPrompt(preset.prompt)}
-                  className={`rounded-full border px-3 py-1.5 text-xs ${aiPrompt === preset.prompt ? "border-amber-400 bg-amber-400 text-black" : "border-neutral-700 text-neutral-200"}`}>
-                  {preset.name}
+            <h3 className="mb-2 text-sm font-semibold text-white">
+              What does your crack become?
+            </h3>
+            <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label="What does your crack become?">
+              {CRACK_MEANINGS.map((m) => (
+                <button key={m.id} onClick={() => chooseMeaning(m.id)} aria-pressed={meaningId === m.id}
+                  className={`rounded-2xl border p-3 text-left transition ${meaningId === m.id ? "border-amber-400 bg-amber-400/15" : "border-neutral-700 bg-neutral-900 hover:border-neutral-500"}`}>
+                  <span className="block text-sm font-semibold text-white">{m.name}</span>
+                  <span className="mt-1 block text-xs text-neutral-400">{m.blurb}</span>
                 </button>
               ))}
             </div>
+            <label className="mb-1 block text-xs font-semibold text-neutral-300" htmlFor="ai-scene">
+              {meaningId === "custom" ? "Describe your scene — we automatically make your crack its centre" : "Scene description (you can edit it)"}
+            </label>
             <textarea value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} maxLength={400} rows={3}
+              id="ai-scene"
               placeholder="Describe your scene… e.g. a warrior touching the screen with a glowing sword"
               className="w-full rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white"
               aria-label="Describe the AI image" />
@@ -566,6 +631,16 @@ export default function CrackStudio() {
                 <button className="ml-2 underline" onClick={() => setImpact(null)}>Reset to auto</button>
               )}
             </p>
+            <label className="mt-3 flex items-center gap-3 text-sm text-neutral-300">
+              Crack glow
+              <input type="range" min={30} max={160} value={Math.round(glowIntensity * 100)}
+                onChange={(e) => setGlowIntensity(Number(e.target.value) / 100)}
+                className="w-40" aria-label="Crack glow intensity" />
+              <span className="text-xs text-neutral-400">
+                {glowIntensity < 0.7 ? "Subtle" : glowIntensity > 1.25 ? "Blazing" : "Bright"}
+                {aiImage ? " — preview updates live" : ""}
+              </span>
+            </label>
             <div className="mt-3 flex flex-wrap gap-2">
               <button onClick={() => generateAi(false)} disabled={aiBusy}
                 className="rounded-full bg-amber-400 px-5 py-2.5 text-sm font-bold text-black disabled:opacity-50">
@@ -586,8 +661,10 @@ export default function CrackStudio() {
             {aiError && <p className="mt-3 rounded-xl border border-red-900 bg-red-950/50 p-3 text-sm text-red-200">{aiError}</p>}
             <p className="mt-3 text-xs text-neutral-500">
               Honest notes: free AI service is rate-limited and may add a small
-              watermark; your description is sent to the AI provider to create
-              the image, but we store nothing and there is no login. Face
+              watermark; your description and a words-only summary of your
+              crack&apos;s shape are sent to the AI provider (the free model
+              can&apos;t see your traced lines, so we describe them), but we
+              store nothing and there is no login. Face
               likeness from a selfie is coming with a better AI model — for now
               describe the character you imagine. Daily limit: 10 generations
               per device (best-effort in this version).
@@ -648,11 +725,13 @@ export default function CrackStudio() {
               </p>
             )}
             <ol className="mt-4 list-decimal space-y-1 pl-5 text-sm text-neutral-400">
-              <li>Open the tracing pad and draw over your real cracks.</li>
+              <li>Open the tracing pad, draw over your real cracks, tap ✓ OK — Design my wallpaper.</li>
+              <li>Choose what your crack becomes, generate with AI or pick a free style.</li>
               <li>Set the alignment test as wallpaper first and check the corners.</li>
               <li>Turn OFF parallax / perspective zoom and any auto-crop.</li>
               <li>Then set your crack wallpaper the same way, home and lock screen.</li>
             </ol>
+          </div>
           </div>
         </div>
       </div>
@@ -693,7 +772,7 @@ export default function CrackStudio() {
               Pen mode: the tip floats above your fingertip — draw over your
               real cracks and watch the magnifier.
               <br />
-              The white line is your guide.
+              When finished, tap the green ✓ OK — Design button.
             </div>
           )}
 
@@ -731,6 +810,18 @@ export default function CrackStudio() {
               absolute overlay only, reserves no layout space, so the
               canvas truly occupies the full screen. */}
           {!controlsOpen && (
+            <>
+            <button
+              onClick={okDesign}
+              className="absolute z-10 rounded-full bg-emerald-400 px-5 py-3 text-sm font-bold text-black shadow-lg"
+              style={{
+                bottom: "calc(min(env(safe-area-inset-bottom, 0px), 24px) + 12px)",
+                left: "calc(min(env(safe-area-inset-left, 0px), 24px) + 12px)",
+              }}
+              aria-label="OK, design my wallpaper"
+            >
+              ✓ OK — Design
+            </button>
             <button
               onClick={() => setControlsOpen(true)}
               className="absolute right-3 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-black/35 text-lg text-white/90 backdrop-blur-sm"
@@ -743,6 +834,7 @@ export default function CrackStudio() {
             >
               ⚙
             </button>
+            </>
           )}
 
           {/* Top bar — overlay only; hidden together with bottom controls */}
@@ -758,9 +850,16 @@ export default function CrackStudio() {
             >
               ✕ Close
             </button>
-            <span className="text-xs text-white/85">
+            <span className="hidden text-xs text-white/85 min-[420px]:block">
               {strokes.length} line{strokes.length === 1 ? "" : "s"} · {styleName}
             </span>
+            <button
+              onClick={okDesign}
+              className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-bold text-black shadow-lg"
+              aria-label="OK, design my wallpaper"
+            >
+              ✓ OK — Design
+            </button>
             <button
               onClick={() => setControlsOpen((v) => !v)}
               className="rounded-full border border-white/40 px-4 py-2 text-sm text-white"
@@ -855,6 +954,13 @@ export default function CrackStudio() {
                   Guide
                 </label>
               </div>
+              <button
+                className="w-full rounded-full bg-emerald-400 px-4 py-3.5 text-base font-bold text-black shadow-lg"
+                onClick={okDesign}
+                aria-label="OK, design my wallpaper"
+              >
+                ✓ OK — Design my wallpaper
+              </button>
               <div className="flex flex-wrap gap-2">
                 <button
                   className="flex-1 rounded-full bg-amber-400 px-4 py-2.5 text-sm font-bold text-black"

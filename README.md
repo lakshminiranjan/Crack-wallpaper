@@ -39,6 +39,14 @@ npm run dev
 - Basic: trace, 5 styles, sample pattern, exact-size PNG export, alignment test.
 - AI v1: describe a scene (presets incl. warrior sword), touch-point
   selection, AI generation + exact crack glow overlay, regenerate.
+- AI v2 (meaning): green "✓ OK — Design my wallpaper" flow from the pad;
+  "What does your crack become?" choices (sword strike, lightning,
+  glowing river/lava, roots/vines, gold veins, portal, spider web,
+  dragon, custom). Prompt builder describes the traced crack's geometry
+  in words and makes the crack the scene's central subject/action;
+  compositing adds halo, light spill, sparks and a glow-intensity
+  slider. Exact traced lines are still composited for alignment (free
+  model cannot see the lines; hybrid, honestly labelled).
 - Not yet: photo upload + automatic crack detection, accounts, payments,
   premium style packs, sharing gallery.
 - This is art/camouflage for a cracked screen. It does not repair the screen.

@@ -394,27 +394,52 @@ export function drawAlignmentPattern(ctx: Ctx, w: number, h: number) {
   ctx.fillText("not cut off or floating far inside.", w / 2, h * 0.86 + w * 0.05);
 }
 
-/** Composite exact traced cracks over an AI-generated image.
- * Glow is strongest near the impact point and fades with distance,
- * so it looks like light bursting from where the subject touches. */
+export interface AiCompositeOptions {
+  /** Glow strength multiplier, 0.3 (subtle) .. 1.6 (blazing). Default 1. */
+  intensity?: number;
+  /** Glow colour matching the crack's meaning (sword gold, lightning blue…). */
+  glow?: { r: number; g: number; b: number };
+}
+
+/** Composite exact traced cracks over an AI-generated image so the crack
+ * feels embedded in the scene, not pasted on: wide halo, light spill
+ * onto the scene, sparks/particles near the impact point and along the
+ * branches, blend modes, glow strongest at impact fading outward.
+ * Deterministic (seeded) so preview and export match exactly. */
 export function drawAiWallpaper(
   ctx: Ctx, w: number, h: number,
   image: CanvasImageSource & { width: number; height: number },
   strokes: Stroke[], impact: Point,
+  opts: AiCompositeOptions = {},
 ) {
+  const intensity = Math.min(1.6, Math.max(0.3, opts.intensity ?? 1));
+  const glow = opts.glow ?? { r: 255, g: 205, b: 110 };
+  const rgba = (a: number, lift = 0) =>
+    `rgba(${Math.min(255, glow.r + lift)},${Math.min(255, glow.g + lift)},${Math.min(255, glow.b + lift)},${Math.max(0, Math.min(1, a))})`;
   // cover-fit AI image
   const scale = Math.max(w / image.width, h / image.height);
   const dw = image.width * scale, dh = image.height * scale;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h);
   ctx.drawImage(image, (w - dw) / 2, (h - dh) / 2, dw, dh);
-  // radial burst at impact
+
   const ix = impact.x * w, iy = impact.y * h;
-  const burst = ctx.createRadialGradient(ix, iy, 0, ix, iy, w * 0.55);
-  burst.addColorStop(0, "rgba(255,240,200,0.55)");
-  burst.addColorStop(0.35, "rgba(255,200,90,0.18)");
-  burst.addColorStop(1, "rgba(255,200,90,0)");
+  // Light spill: the crack illuminates the scene around it.
+  ctx.save();
+  ctx.globalCompositeOperation = "soft-light";
+  const spill = ctx.createRadialGradient(ix, iy, 0, ix, iy, w * 0.95);
+  spill.addColorStop(0, rgba(0.95 * intensity));
+  spill.addColorStop(0.55, rgba(0.45 * intensity));
+  spill.addColorStop(1, rgba(0));
+  ctx.fillStyle = spill; ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+  // Bright burst at impact.
   ctx.save(); ctx.globalCompositeOperation = "screen";
-  ctx.fillStyle = burst; ctx.fillRect(0, 0, w, h); ctx.restore();
+  const burst = ctx.createRadialGradient(ix, iy, 0, ix, iy, w * 0.55);
+  burst.addColorStop(0, rgba(0.6 * intensity, 45));
+  burst.addColorStop(0.35, rgba(0.2 * intensity, 20));
+  burst.addColorStop(1, rgba(0));
+  ctx.fillStyle = burst; ctx.fillRect(0, 0, w, h);
+  ctx.restore();
 
   const glowAt = (p: Point) => {
     const d = Math.hypot(p.x - impact.x, (p.y - impact.y) * 0.55);
@@ -422,25 +447,54 @@ export function drawAiWallpaper(
   };
   ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
   ctx.globalCompositeOperation = "screen";
+  // Halo -> body -> hot core. Wider/softer passes embed the crack in
+  // the scene's lighting; the thin core keeps exact alignment readable.
   for (const pass of [
-    { widthScale: 4.2, alpha: 0.35, blur: 0.03 },
-    { widthScale: 2.0, alpha: 0.75, blur: 0.016 },
-    { widthScale: 0.8, alpha: 1, blur: 0.006 },
+    { widthScale: 9, alpha: 0.14, blur: 0.055 },
+    { widthScale: 4.6, alpha: 0.3, blur: 0.032 },
+    { widthScale: 2.1, alpha: 0.7, blur: 0.016 },
+    { widthScale: 0.85, alpha: 1, blur: 0.006 },
   ]) {
-    ctx.shadowColor = "#ffcf6e"; ctx.shadowBlur = pass.blur * w;
+    ctx.shadowColor = rgba(0.9); ctx.shadowBlur = pass.blur * w * intensity;
     for (const s of strokes) {
       for (let i = 1; i < s.points.length; i++) {
         const a = s.points[i - 1], b = s.points[i];
         const g = (glowAt(a) + glowAt(b)) / 2;
-        ctx.strokeStyle = `rgba(255,${Math.round(210 + 40 * g)},${Math.round(120 + 110 * g)},${pass.alpha * g})`;
-        ctx.lineWidth = Math.max(1, s.width * w * pass.widthScale * (0.6 + 0.7 * g));
+        ctx.strokeStyle = rgba(pass.alpha * g * intensity, Math.round(50 * g));
+        ctx.lineWidth = Math.max(1, s.width * w * pass.widthScale * (0.6 + 0.7 * g) * (0.75 + 0.35 * intensity));
         ctx.beginPath(); ctx.moveTo(a.x * w, a.y * h); ctx.lineTo(b.x * w, b.y * h); ctx.stroke();
       }
       if (s.points.length === 1) {
         const p = s.points[0];
-        ctx.fillStyle = "rgba(255,240,200,0.9)";
+        ctx.fillStyle = rgba(0.9 * intensity, 40);
         ctx.beginPath(); ctx.arc(p.x * w, p.y * h, Math.max(2, w * 0.006), 0, Math.PI * 2); ctx.fill();
       }
+    }
+  }
+  ctx.restore();
+
+  // Sparks / particles: dense at impact, scattered along branches.
+  const rand = seededRandom(20261218);
+  ctx.save(); ctx.globalCompositeOperation = "screen";
+  const spark = (x: number, y: number, r: number, a: number) => {
+    ctx.fillStyle = rgba(a * intensity, 55);
+    ctx.shadowColor = rgba(0.9); ctx.shadowBlur = r * 4;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  };
+  const impactSparks = Math.round(70 * intensity);
+  for (let i = 0; i < impactSparks; i++) {
+    const ang = rand() * Math.PI * 2;
+    const dist = Math.pow(rand(), 1.8) * w * 0.34;
+    spark(ix + Math.cos(ang) * dist, iy + Math.sin(ang) * dist * 0.8,
+      Math.max(0.8, w * (0.0012 + rand() * 0.0032)), 0.25 + rand() * 0.65);
+  }
+  for (const s of strokes) {
+    for (const p of s.points) {
+      if (rand() > 0.16 * intensity) continue;
+      const g = glowAt(p);
+      spark(p.x * w + (rand() - 0.5) * w * 0.035,
+        p.y * h + (rand() - 0.5) * w * 0.035,
+        Math.max(0.7, w * (0.001 + rand() * 0.0024)), 0.5 * g);
     }
   }
   ctx.restore();
