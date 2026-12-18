@@ -30,6 +30,11 @@ export default function CrackStudio() {
   const [exportH, setExportH] = useState(2400);
   const [message, setMessage] = useState<string | null>(null);
   const [padSize, setPadSize] = useState({ w: 540, h: 1170 });
+  // CSS-pixel size/offset of the visual viewport. The pad container is
+  // sized from this (not layout flow) so it fills the real screen
+  // edge-to-edge on iOS Safari, where 100dvh alone can leave gaps
+  // when browser chrome shows/hides.
+  const [padViewport, setPadViewport] = useState({ w: 0, h: 0, x: 0, y: 0 });
 
   const aspect = exportH / Math.max(1, exportW);
   const previewH = Math.round(PREVIEW_W * Math.min(2.6, Math.max(1.2, aspect)));
@@ -94,18 +99,33 @@ export default function CrackStudio() {
   useEffect(() => {
     if (!padOpen) return;
     const update = () => {
+      const vv = window.visualViewport;
+      const cssW = Math.round(vv?.width ?? window.innerWidth);
+      const cssH = Math.round(vv?.height ?? window.innerHeight);
+      setPadViewport({
+        w: cssW,
+        h: cssH,
+        x: Math.round(vv?.offsetLeft ?? 0),
+        y: Math.round(vv?.offsetTop ?? 0),
+      });
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       setPadSize({
-        w: Math.round(window.innerWidth * dpr),
-        h: Math.round(window.innerHeight * dpr),
+        w: Math.round(cssW * dpr),
+        h: Math.round(cssH * dpr),
       });
     };
     update();
     window.addEventListener("resize", update);
     window.addEventListener("orientationchange", update);
+    document.addEventListener("fullscreenchange", update);
+    window.visualViewport?.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("scroll", update);
     return () => {
       window.removeEventListener("resize", update);
       window.removeEventListener("orientationchange", update);
+      document.removeEventListener("fullscreenchange", update);
+      window.visualViewport?.removeEventListener("resize", update);
+      window.visualViewport?.removeEventListener("scroll", update);
     };
   }, [padOpen]);
 
@@ -368,7 +388,16 @@ export default function CrackStudio() {
       {padOpen && (
         <div
           ref={padContainerRef}
-          className="fixed inset-0 z-50 h-[100dvh] w-[100vw] overflow-hidden bg-black"
+          className="crack-pad z-50 bg-black"
+          style={
+            padViewport.w > 0
+              ? {
+                  width: `${padViewport.w}px`,
+                  height: `${padViewport.h}px`,
+                  transform: `translate(${padViewport.x}px, ${padViewport.y}px)`,
+                }
+              : undefined
+          }
           role="dialog"
           aria-modal="true"
           aria-label="Full-screen crack tracing pad"
@@ -377,7 +406,7 @@ export default function CrackStudio() {
             ref={padRef}
             width={padSize.w}
             height={padSize.h}
-            className="absolute inset-0 block h-full w-full cursor-crosshair"
+            className="cursor-crosshair"
             style={{ touchAction: "none" }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -393,8 +422,27 @@ export default function CrackStudio() {
             </div>
           )}
 
-          {/* Top bar */}
-          <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 bg-black/55 px-3 py-2 backdrop-blur-sm">
+          {/* Minimal floating affordance when controls are hidden:
+              absolute overlay only, reserves no layout space, so the
+              canvas truly occupies the full screen. */}
+          {!controlsOpen && (
+            <button
+              onClick={() => setControlsOpen(true)}
+              className="absolute right-3 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-black/35 text-lg text-white/90 backdrop-blur-sm"
+              style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 12px)" }}
+              aria-label="Show controls"
+              aria-expanded={false}
+            >
+              ⚙
+            </button>
+          )}
+
+          {/* Top bar — overlay only; hidden together with bottom controls */}
+          {controlsOpen && (
+          <div
+            className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 bg-black/55 px-3 pb-2 backdrop-blur-sm"
+            style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 8px)" }}
+          >
             <button
               onClick={closePad}
               className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-black"
@@ -410,13 +458,20 @@ export default function CrackStudio() {
               className="rounded-full border border-white/40 px-4 py-2 text-sm text-white"
               aria-expanded={controlsOpen}
             >
-              {controlsOpen ? "Hide controls" : "Controls"}
+              Hide controls
             </button>
           </div>
+          )}
 
-          {/* Bottom controls */}
+          {/* Bottom controls — overlay only, never shrinks the canvas */}
           {controlsOpen && (
-            <div className="absolute inset-x-0 bottom-0 space-y-2 bg-black/60 px-3 pt-2 pb-3 backdrop-blur-sm">
+            <div
+              className="absolute inset-x-0 bottom-0 space-y-2 bg-black/60 px-3 pt-2 backdrop-blur-sm"
+              style={{
+                paddingBottom:
+                  "calc(env(safe-area-inset-bottom, 0px) + 12px)",
+              }}
+            >
               <div className="flex gap-2 overflow-x-auto pb-1">
                 {STYLES.map((s) => (
                   <button
