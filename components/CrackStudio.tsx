@@ -16,55 +16,61 @@ import {
 const PREVIEW_W = 540;
 
 export default function CrackStudio() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const previewRef = useRef<HTMLCanvasElement>(null);
+  const padRef = useRef<HTMLCanvasElement>(null);
+  const padContainerRef = useRef<HTMLDivElement>(null);
   const drawingRef = useRef<Stroke | null>(null);
+  const [padOpen, setPadOpen] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(true);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [style, setStyle] = useState<StyleId>("kintsugi");
-  const [brush, setBrush] = useState(4); // relative units, /1000 of width
+  const [brush, setBrush] = useState(4);
   const [showGuide, setShowGuide] = useState(true);
   const [exportW, setExportW] = useState(1080);
   const [exportH, setExportH] = useState(2400);
   const [message, setMessage] = useState<string | null>(null);
+  const [padSize, setPadSize] = useState({ w: 540, h: 1170 });
 
   const aspect = exportH / Math.max(1, exportW);
   const previewH = Math.round(PREVIEW_W * Math.min(2.6, Math.max(1.2, aspect)));
 
-  const render = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    drawWallpaper(ctx, canvas.width, canvas.height, strokes, style);
-    if (showGuide) {
-      ctx.save();
-      ctx.strokeStyle = "rgba(255,255,255,0.85)";
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      for (const s of strokes) {
-        ctx.lineWidth = Math.max(1, s.width * canvas.width);
-        ctx.beginPath();
-        s.points.forEach((p, i) => {
-          const x = p.x * canvas.width;
-          const y = p.y * canvas.height;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
+  const paint = useCallback(
+    (canvas: HTMLCanvasElement | null) => {
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      drawWallpaper(ctx, canvas.width, canvas.height, strokes, style);
+      if (showGuide) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,255,255,0.85)";
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        for (const s of strokes) {
+          ctx.lineWidth = Math.max(1, s.width * canvas.width);
+          ctx.beginPath();
+          s.points.forEach((p, i) => {
+            const x = p.x * canvas.width;
+            const y = p.y * canvas.height;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+        }
+        ctx.restore();
       }
-      ctx.restore();
-    }
-  }, [strokes, style, showGuide]);
+    },
+    [strokes, style, showGuide],
+  );
 
   useEffect(() => {
-    render();
-  }, [render, previewH]);
+    paint(previewRef.current);
+  }, [paint, previewH, padOpen]);
 
   useEffect(() => {
-    detectSize(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (padOpen) paint(padRef.current);
+  }, [paint, padOpen, padSize]);
 
-  function detectSize(announce = true) {
+  const detectSize = useCallback((announce = true) => {
     const dims = exportDimensions(
       window.screen.width,
       window.screen.height,
@@ -74,8 +80,66 @@ export default function CrackStudio() {
     setExportH(dims.height);
     if (announce)
       setMessage(
-        `Detected screen ${window.screen.width}×${window.screen.height} CSS px × ${window.devicePixelRatio || 1} = ${dims.width}×${dims.height}. Adjust below if your wallpaper size differs.`,
+        `Detected screen ${window.screen.width}×${window.screen.height} CSS px × ${window.devicePixelRatio || 1} = ${dims.width}×${dims.height}.`,
       );
+    return dims;
+  }, []);
+
+  useEffect(() => {
+    detectSize(false);
+  }, [detectSize]);
+
+  // Size the pad canvas to the real viewport (phone screen) and keep it
+  // correct on resize / orientation change.
+  useEffect(() => {
+    if (!padOpen) return;
+    const update = () => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      setPadSize({
+        w: Math.round(window.innerWidth * dpr),
+        h: Math.round(window.innerHeight * dpr),
+      });
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, [padOpen]);
+
+  // Lock page scroll only while the pad is open; landing scrolls normally.
+  useEffect(() => {
+    if (!padOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [padOpen]);
+
+  async function openPad() {
+    detectSize(false);
+    setPadOpen(true);
+    setControlsOpen(true);
+    // Fullscreen where supported (Android/desktop). iOS Safari limits
+    // element fullscreen, so the fixed 100dvh overlay is the fallback.
+    requestAnimationFrame(() => {
+      const el = padContainerRef.current;
+      if (el && document.fullscreenEnabled && !document.fullscreenElement) {
+        el.requestFullscreen?.().catch(() => {
+          /* overlay fallback already covers the screen */
+        });
+      }
+    });
+  }
+
+  async function closePad() {
+    setPadOpen(false);
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {});
+    }
   }
 
   function pointFromEvent(e: React.PointerEvent<HTMLCanvasElement>): Point {
@@ -129,7 +193,7 @@ export default function CrackStudio() {
 
   function exportWallpaper() {
     if (strokes.length === 0) {
-      setMessage("Trace at least one crack first — or tap “Load sample cracks” to try it.");
+      setMessage("Trace at least one crack first — or tap “Sample” to try it.");
       return;
     }
     const w = clampDimension(exportW);
@@ -157,102 +221,67 @@ export default function CrackStudio() {
     drawAlignmentPattern(ctx, w, h);
     download(canvas, `crack-wallpaper-alignment-${w}x${h}.png`);
     setMessage(
-      "Alignment test downloaded. Set it as wallpaper first: corner marks should sit near your screen edges. If they are cut off, your phone is zooming/cropping — disable parallax and fit-to-screen.",
+      "Alignment test downloaded. Set it as wallpaper first: corner marks should sit near your screen edges. If they are cut off, disable parallax and fit-to-screen.",
     );
   }
 
+  const styleName = STYLES.find((s) => s.id === style)?.name ?? style;
+
   return (
     <section className="mx-auto w-full max-w-5xl px-4 pb-16">
-      <div className="grid gap-6 md:grid-cols-[minmax(0,420px)_1fr]">
+      <div className="grid items-start gap-6 md:grid-cols-[minmax(0,380px)_1fr]">
+        {/* Non-interactive preview: pointer-events-none so the page scrolls */}
         <div>
           <div
-            className="relative mx-auto w-full max-w-[380px] overflow-hidden rounded-[2rem] border-4 border-neutral-800 bg-black shadow-2xl"
+            className="pointer-events-none relative mx-auto w-full max-w-[320px] overflow-hidden rounded-[2rem] border-4 border-neutral-800 bg-black shadow-2xl select-none"
             style={{ aspectRatio: `${PREVIEW_W} / ${previewH}` }}
+            aria-hidden="true"
           >
             <canvas
-              ref={canvasRef}
+              ref={previewRef}
               width={PREVIEW_W}
               height={previewH}
-              className="block h-full w-full cursor-crosshair"
-              style={{ touchAction: "none" }}
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={endStroke}
-              onPointerCancel={endStroke}
-              aria-label="Trace your screen cracks here"
+              className="block h-full w-full"
             />
             {strokes.length === 0 && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-white/80">
-                Draw over your cracks with your finger.
+              <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-white/80">
+                Your crack art preview
                 <br />
-                The white line is your guide.
+                will appear here.
               </div>
             )}
           </div>
           <p className="mt-3 text-center text-xs text-neutral-500">
-            Tip: open this page full-screen on the cracked phone itself and trace
-            directly over the real cracks for the best alignment.
+            Preview only — tracing happens in the full-screen pad, sized to
+            your phone screen.
           </p>
         </div>
 
         <div className="space-y-6">
           <div>
             <h2 className="mb-2 text-sm font-semibold tracking-wide text-neutral-300 uppercase">
-              1 · Trace
+              Trace your cracks
             </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                className="rounded-full bg-white px-4 py-2 text-sm font-medium text-black"
-                onClick={() => {
-                  setStrokes(sampleCrackPattern());
-                  setMessage("Sample cracks loaded. Switch styles, then download to test the full flow.");
-                }}
-              >
-                Load sample cracks
-              </button>
-              <button
-                className="rounded-full border border-neutral-700 px-4 py-2 text-sm"
-                onClick={() => setStrokes((p) => p.slice(0, -1))}
-                disabled={strokes.length === 0}
-              >
-                Undo line
-              </button>
-              <button
-                className="rounded-full border border-neutral-700 px-4 py-2 text-sm"
-                onClick={() => setStrokes([])}
-                disabled={strokes.length === 0}
-              >
-                Clear all
-              </button>
-              <label className="flex items-center gap-2 text-sm text-neutral-300">
-                Line width
-                <input
-                  type="range"
-                  min={2}
-                  max={10}
-                  value={brush}
-                  onChange={(e) => setBrush(Number(e.target.value))}
-                  className="w-24"
-                />
-              </label>
-              <label className="flex items-center gap-2 text-sm text-neutral-300">
-                <input
-                  type="checkbox"
-                  checked={showGuide}
-                  onChange={(e) => setShowGuide(e.target.checked)}
-                />
-                Show white guide
-              </label>
-            </div>
+            <p className="mb-4 text-sm text-neutral-400">
+              Open the tracing pad on the cracked phone itself. It fills your
+              whole screen, so you can draw directly over the real cracks with
+              your finger. Close it any time — your lines are kept.
+            </p>
+            <button
+              onClick={openPad}
+              className="w-full rounded-full bg-amber-400 px-6 py-4 text-base font-bold text-black shadow-lg transition hover:bg-amber-300 sm:w-auto"
+            >
+              ✏️ Open tracing pad — full screen
+            </button>
             <p className="mt-2 text-xs text-neutral-500">
-              {strokes.length} line{strokes.length === 1 ? "" : "s"} traced. Nothing
-              is uploaded — tracing and rendering happen only in your browser.
+              {strokes.length} line{strokes.length === 1 ? "" : "s"} traced ·{" "}
+              {styleName} · export {exportW}×{exportH}px · nothing is uploaded
             </p>
           </div>
 
           <div>
             <h2 className="mb-2 text-sm font-semibold tracking-wide text-neutral-300 uppercase">
-              2 · Choose a style
+              Choose a style
             </h2>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {STYLES.map((s) => (
@@ -274,7 +303,7 @@ export default function CrackStudio() {
 
           <div>
             <h2 className="mb-2 text-sm font-semibold tracking-wide text-neutral-300 uppercase">
-              3 · Download at your screen size
+              Download at your screen size
             </h2>
             <div className="flex flex-wrap items-end gap-3">
               <label className="text-sm text-neutral-300">
@@ -320,20 +349,154 @@ export default function CrackStudio() {
                 Download alignment test
               </button>
             </div>
-            {message && (
+            {message && !padOpen && (
               <p className="mt-3 rounded-xl border border-neutral-800 bg-neutral-900 p-3 text-sm text-neutral-200">
                 {message}
               </p>
             )}
             <ol className="mt-4 list-decimal space-y-1 pl-5 text-sm text-neutral-400">
+              <li>Open the tracing pad and draw over your real cracks.</li>
               <li>Set the alignment test as wallpaper first and check the corners.</li>
               <li>Turn OFF parallax / perspective zoom and any auto-crop.</li>
               <li>Then set your crack wallpaper the same way, home and lock screen.</li>
-              <li>If it shifts, adjust width/height above and download again.</li>
             </ol>
           </div>
         </div>
       </div>
+
+      {/* Full-screen tracing pad */}
+      {padOpen && (
+        <div
+          ref={padContainerRef}
+          className="fixed inset-0 z-50 h-[100dvh] w-[100vw] overflow-hidden bg-black"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full-screen crack tracing pad"
+        >
+          <canvas
+            ref={padRef}
+            width={padSize.w}
+            height={padSize.h}
+            className="absolute inset-0 block h-full w-full cursor-crosshair"
+            style={{ touchAction: "none" }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={endStroke}
+            onPointerCancel={endStroke}
+            aria-label="Trace your screen cracks here"
+          />
+          {strokes.length === 0 && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8 text-center text-base text-white/85">
+              Draw over your real cracks with your finger.
+              <br />
+              The white line is your guide.
+            </div>
+          )}
+
+          {/* Top bar */}
+          <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 bg-black/55 px-3 py-2 backdrop-blur-sm">
+            <button
+              onClick={closePad}
+              className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-black"
+              aria-label="Close tracing pad"
+            >
+              ✕ Close
+            </button>
+            <span className="text-xs text-white/85">
+              {strokes.length} line{strokes.length === 1 ? "" : "s"} · {styleName}
+            </span>
+            <button
+              onClick={() => setControlsOpen((v) => !v)}
+              className="rounded-full border border-white/40 px-4 py-2 text-sm text-white"
+              aria-expanded={controlsOpen}
+            >
+              {controlsOpen ? "Hide controls" : "Controls"}
+            </button>
+          </div>
+
+          {/* Bottom controls */}
+          {controlsOpen && (
+            <div className="absolute inset-x-0 bottom-0 space-y-2 bg-black/60 px-3 pt-2 pb-3 backdrop-blur-sm">
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {STYLES.map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => setStyle(s.id)}
+                    className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium ${
+                      style === s.id
+                        ? "border-amber-400 bg-amber-400 text-black"
+                        : "border-white/35 text-white"
+                    }`}
+                  >
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  className="rounded-full bg-white px-3 py-2 text-xs font-medium text-black"
+                  onClick={() => {
+                    setStrokes(sampleCrackPattern());
+                    setMessage("Sample cracks loaded.");
+                  }}
+                >
+                  Sample
+                </button>
+                <button
+                  className="rounded-full border border-white/40 px-3 py-2 text-xs text-white disabled:opacity-40"
+                  onClick={() => setStrokes((p) => p.slice(0, -1))}
+                  disabled={strokes.length === 0}
+                >
+                  Undo
+                </button>
+                <button
+                  className="rounded-full border border-white/40 px-3 py-2 text-xs text-white disabled:opacity-40"
+                  onClick={() => setStrokes([])}
+                  disabled={strokes.length === 0}
+                >
+                  Clear
+                </button>
+                <label className="flex items-center gap-1 text-xs text-white">
+                  Width
+                  <input
+                    type="range"
+                    min={2}
+                    max={10}
+                    value={brush}
+                    onChange={(e) => setBrush(Number(e.target.value))}
+                    className="w-20"
+                  />
+                </label>
+                <label className="flex items-center gap-1 text-xs text-white">
+                  <input
+                    type="checkbox"
+                    checked={showGuide}
+                    onChange={(e) => setShowGuide(e.target.checked)}
+                  />
+                  Guide
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  className="flex-1 rounded-full bg-amber-400 px-4 py-2.5 text-sm font-bold text-black"
+                  onClick={exportWallpaper}
+                >
+                  Download wallpaper {exportW}×{exportH}
+                </button>
+                <button
+                  className="rounded-full border border-white/40 px-4 py-2.5 text-sm text-white"
+                  onClick={exportAlignment}
+                >
+                  Alignment test
+                </button>
+              </div>
+              {message && (
+                <p className="text-xs text-amber-200">{message}</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }
